@@ -489,6 +489,7 @@ th:first-child,td:first-child{padding-left:0}
 /* importação de extratos */
 .imp-status{min-height:1lh;color:var(--color-muted);margin-top:var(--space-sm)}
 .imp-err{display:flex;gap:var(--space-xs);color:var(--color-error)}
+.imp-err>span{min-width:0;overflow-wrap:anywhere}
 .spin{display:inline-block;width:14px;height:14px;margin-right:var(--space-xs);vertical-align:-2px;border:2px solid var(--color-rim);border-top-color:var(--color-accent);border-radius:50%;animation:spin .8s linear infinite}
 .imp-sec-h{display:flex;align-items:center;gap:var(--space-sm)}
 .imp-sec-h .mt{display:flex;flex-direction:column}

@@ -2061,19 +2061,21 @@
     }
     if (sh.closed) return;
     if (pick) pick.disabled = false;
-    if (!sts.length) { status(`<span class="imp-err">${ic('alert')}${errs.join('<br>')}</span>`); return; }
+    if (!sts.length) { status(`<span class="imp-err">${ic('alert')}<span>${errs.join('<br>')}</span></span>`); sh.el.querySelector('#st-status').scrollIntoView({ block: 'end' }); return; }
     sh.close();
     reviewStatements(sts, errs);
   }
 
   const IMP_KIND = { despesa: 'Despesa', receita: 'Receita', reembolso: 'Reembolso', transferencia: 'Transferência', ignorar: 'Não importar' };
+  // Uma conta nova ainda não existe na app enquanto se revê a importação.
+  const impAcc = (r, id) => (r.sp.newAccount && r.sp.newAccount.id === id ? r.sp.newAccount.name : accName(id));
   function impInfo(r) {
     const e = r.eff, out = r.amount < 0;
     let icon = '•', title, sub = [];
     if (e.kind === 'transferencia') {
       icon = '⇄';
-      const other = e.counterId ? accName(e.counterId) : 'que conta?';
-      title = out ? accName(r.acc) + ' → ' + other : other + ' → ' + accName(r.acc);
+      const other = e.counterId ? impAcc(r, e.counterId) : 'que conta?';
+      title = out ? impAcc(r, r.acc) + ' → ' + other : other + ' → ' + impAcc(r, r.acc);
       const t = acc(e.counterId), f = acc(r.acc);
       sub.push(e.guess ? 'conta provável — confirma' : t && f && t.group !== f.group ? (out ? 'investido' : 'retirado do investimento') : 'transferência entre contas');
     } else if (e.kind === 'par') { icon = '⇄'; title = 'Já vem no outro extrato'; sub.push('é a mesma transferência'); }
@@ -2083,7 +2085,7 @@
       icon = (c && c.emoji) || '•';
       title = e.place || (c ? c.name : IMP_KIND[e.kind]);
       sub.push((e.kind === 'reembolso' ? 'reembolso, ' : '') + catLabel(e.categoryId, e.subId));
-      sub.push(accName(r.acc));
+      sub.push(impAcc(r, r.acc));
     }
     if (r.dup) sub.unshift(r.dup.how === 'pendente' ? 'confirma o que estava por confirmar' : 'já está na app');
     if (r.needs) sub.unshift('escolhe a outra conta');
@@ -2262,7 +2264,7 @@
           const c = cat(d.categoryId);
           if (!c || c.kind !== catKind) { const s = C.suggestCategory(S(), d.place, catKind) || {}; d.categoryId = s.categoryId || (S().categories.find(x => x.kind === catKind) || {}).id; d.subId = s.subId || null; }
         }
-        let h = `<div class="imp-orig"><p class="num big-amt ${out ? '' : 'pos'}">${esc((out ? '−' : '+') + money(Math.abs(r.amount)))}</p><p class="muted small">${esc(C.formatDate(r.date) + ', ' + accName(r.acc))}</p><p class="small">No extrato: <i>${esc(r.a.raw)}</i></p></div>`;
+        let h = `<div class="imp-orig"><p class="num big-amt ${out ? '' : 'pos'}">${esc((out ? '−' : '+') + money(Math.abs(r.amount)))}</p><p class="muted small">${esc(C.formatDate(r.date) + ', ' + impAcc(r, r.acc))}</p><p class="small">No extrato: <i>${esc(r.a.raw)}</i></p></div>`;
         if (dup) { const mi = movInfo(dup); h += `<div class="note">${ic('alert', 'ni')}<p>${r.dup.how === 'pendente' ? 'Encontrei este movimento por confirmar na app: ' : 'Parece que já está na app: '}<b>${esc(mi.title)}</b>, ${esc(C.formatDate(dup.date))}, ${esc(mi.amount)}. ${r.dup.how === 'pendente' ? 'Ao importar, fica confirmado.' : 'Só o importes se for outro movimento.'}</p></div>`; }
         if (r.eff.why && d.kind === r.auto.kind) h += `<p class="hint">${esc(r.eff.why)}</p>`;
         h += `<div class="fld"><span>O que é?</span><div class="chips">${kinds.map(k => chip('e-kind', k, IMP_KIND[k], d.kind === k)).join('')}</div></div>`;
