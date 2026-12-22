@@ -375,5 +375,8 @@
     },
   };
 
-  if ('serviceWorker' in navigator) root.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Sem modo offline:', e.message)));
+  if ('serviceWorker' in navigator) root.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(r => {
+    // Instalada no telemóvel, a app passa dias aberta sem recarregar: procura uma versão nova sempre que volta ao ecrã.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); });
+  }).catch(e => console.warn('Sem modo offline:', e.message)));
 })(window);

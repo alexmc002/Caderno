@@ -135,7 +135,7 @@
     const y = window.scrollY;
     const openDetails = nav ? [] : $$('details[id]', main).filter(x => x.open).map(x => x.id);
     const fn = VIEW_FN[ui.view] || vInicio;
-    main.innerHTML = fn();
+    main.innerHTML = versionNotice() + fn();
     for (const id of openDetails) { const x = document.getElementById(id); if (x) x.open = true; }
     if (AFTER[ui.view]) AFTER[ui.view]();
     if (nav) window.scrollTo(0, 0); else window.scrollTo(0, y);
@@ -312,6 +312,10 @@
     if (st.sync === 'local' || st.sync === 'erro') return `<div class="note ${st.sync === 'erro' ? 'crit' : 'warn'}">${ic('alert', 'ni')}<p>${esc(syncInfo()[2])}</p></div>`;
     if (!st.cacheOk) return `<div class="note warn">${ic('alert', 'ni')}<p>Este navegador não deixa guardar a cópia local. A nuvem continua a funcionar, mas faz cópias de segurança.</p></div>`;
     return '';
+  }
+  function versionNotice() {
+    if (!ui.newVersion) return '';
+    return `<div class="wrap"><div class="note" role="status">${ic('down', 'ni')}<p><b>Há uma versão nova da app.</b> Os teus dados ficam como estão.</p><button class="btn sm pri" data-act="new-version">Atualizar</button></div></div>`;
   }
   function pendingNotice() {
     const p = S().movements.filter(m => m.status === 'pendente').sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -2838,6 +2842,11 @@
     new: el => { closeAll(); const t = el.dataset.type; const preset = {}; if (el.dataset.acc) { preset.accountId = el.dataset.acc; preset.autoAcc = false; } openMov({ type: t || 'despesa', preset }); },
     'edit-mov': el => openMov({ id: el.dataset.id }),
     'skip-pend': el => skipPending(el.dataset.id),
+    'new-version': () => {
+      // Sem cópia local, recarregar perdia o que ainda não chegou à nuvem.
+      if (!St.status.cacheOk && St.status.pending) toast('Ainda há alterações por enviar. Tenta outra vez quando o estado disser «Guardado».', { kind: 'warn' });
+      else location.reload();
+    },
     mprev: () => { ui.month = C.addMonths(ui.month, -1); render(false); },
     mnext: () => { ui.month = C.addMonths(ui.month, 1); render(false); },
     mtoday: () => { ui.month = C.monthKey(T()); render(false); },
@@ -2966,6 +2975,13 @@
   St.on('ready', () => { automate(false); queueRender(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { rollDay(); automate(false); } });
   setInterval(() => { rollDay(); automate(false); }, 60000);
+  if (navigator.serviceWorker) {
+    let hadVersion = !!navigator.serviceWorker.controller;   // na primeira visita não há versão antiga para trocar
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadVersion) { ui.newVersion = true; queueRender(); }
+      hadVersion = true;
+    });
+  }
   render(true);
   Nuvem.entrar().then(y => (y ? St.init() : null)).then(prepareDownloads).catch(e => { console.error(e); toast('Não consegui arrancar a gravação: ' + (e.message || e), { kind: 'warn' }); });
   window.CadernoUI = { ui, render, openMov };
