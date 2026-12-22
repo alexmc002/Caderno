@@ -347,7 +347,7 @@
   /* Sem formato conhecido: procura linhas com data, descrição, valor e saldo, e só aceita o extrato se cada valor explicar
      a passagem de um saldo para o seguinte. Uma linha perdida ou mal lida quebra a conta, e aí não se importa nada.
      shortcut: extratos sem saldo em cada linha (cartões de crédito, N26) não passam; precisam de um leitor próprio. */
-  const BANKS = [[/CAIXA GERAL DE DEPOSITOS|CAIXADIRECTA/, 'Caixa Geral de Depósitos'], [/ACTIVO ?BANK/, 'ActivoBank'], [/MILLENNIUM/, 'Millennium bcp'], [/SANTANDER/, 'Santander'], [/NOVO ?BANCO/, 'novobanco'], [/\bBPI\b/, 'BPI'], [/MONTEPIO/, 'Montepio'], [/CREDITO AGRICOLA/, 'Crédito Agrícola'], [/BANKINTER/, 'Bankinter'], [/\bABANCA\b/, 'ABANCA'], [/BANCO CTT/, 'Banco CTT'], [/\bMOEY\b/, 'moey!'], [/\bWISE\b/, 'Wise'], [/REVOLUT/, 'Revolut'], [/TRADE REPUBLIC/, 'Trade Republic']];
+  const BANKS = [[/CAIXA GERAL DE DEPOSITOS|CAIXADIRECTA/, 'Caixa Geral de Depósitos'], [/ACTIVO ?BANK/, 'ActivoBank'], [/MILLENNIUM/, 'Millennium bcp'], [/SANTANDER/, 'Santander'], [/NOVO ?BANCO|SALDO CONTROLO/, 'novobanco'], [/\bBPI\b/, 'BPI'], [/MONTEPIO/, 'Montepio'], [/CREDITO AGRICOLA/, 'Crédito Agrícola'], [/BANKINTER/, 'Bankinter'], [/\bABANCA\b/, 'ABANCA'], [/BANCO CTT/, 'Banco CTT'], [/\bMOEY\b/, 'moey!'], [/\bWISE\b/, 'Wise'], [/REVOLUT/, 'Revolut'], [/TRADE REPUBLIC/, 'Trade Republic']];
   const GLUED = /^(.*\S)\s+([-−+]?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}|[-−+]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})$/;
   /** Valores no fim de uma linha, da esquerda para a direita, e o que sobra dela. «100,00 D» é negativo. */
   function moneyTail(items) {
@@ -418,6 +418,9 @@
     return out;
   }
   function parseOther(lines) {
+    // Há PDFs que usam hífenes e parênteses tipográficos, que não são os do teclado («22‐12‐2026», «‐ 40,00 €», «﴾ATM﴿»).
+    const plain = s => s.replace(/[\u2010\u2011]/g, '-').replace(/[\ufd3e\ufd3f]/g, ' ').replace(/\s+/g, ' ').trim();
+    lines = lines.map(l => Object.assign({}, l, { text: plain(l.text), items: l.items.map(i => Object.assign({}, i, { s: plain(i.s) })).filter(i => i.s) })).filter(l => l.items.length);
     const raw = [];
     let sec = { rows: [], opening: null, closing: null }, last = null, above = null, firstRow = null;
     raw.push(sec);
@@ -456,6 +459,11 @@
     const name = BANKS.find(([re]) => re.test(head)) || BANKS.find(([re]) => re.test(foot));
     const pt = head.match(/\bPT ?50(?: ?\d){21}\b/), cur = all.map(r => r.ms[r.ms.length - 1].cur).find(Boolean) || (head.match(/\bMOEDA:? ([A-Z]{3})\b/) || [])[1];
     const st = { bank: 'outro', bankName: name ? name[1] : 'Outro banco', holder: null, sections: [], warnings: [] };
+    // novobanco: o titular vem logo antes do resumo, e o número da conta no topo da tabela.
+    const ri = p1.findIndex(l => /^RESUMO DE CONTA$/.test(up(l.text))), who = ri > 0 ? p1[ri - 1].text : '', num = head.match(/\bCONTA (\d{4} \d{4} \d{4})\b/);
+    if (/^[^\d]+$/.test(who) && nameTokens(who).length >= 2) st.holder = who;
+    // Nomes cortados pelo banco («P/ ANA MARIA SIL»): completa-os quando só podem ser o titular.
+    const complete = t => { const x = st.holder && t.match(/^(.* (?:P\/|DE) )(\S+ \S.*)$/i); return x && up(st.holder).startsWith(up(x[2])) ? x[1] + st.holder : t; };
     for (const s of found) {
       const down = s.rows[0].date > s.rows[s.rows.length - 1].date;   // do mais recente para o mais antigo
       const rows = down ? s.rows.slice().reverse() : s.rows, open = down ? null : s.opening;
@@ -463,9 +471,10 @@
       if (!ok) return null;
       const n = newSection(found.length > 1 ? 'Conta ' + (st.sections.length + 1) : 'Conta', cur);
       n.iban = st.sections.length ? null : pt ? compact(pt[0]) : findIban(head);
+      n.number = !st.sections.length && num ? compact(num[1]) : null;
       n.opening = ok[0].balance - ok[0].amount;
       n.closing = down ? null : s.closing;
-      n.rows = ok.map(r => ({ date: r.date, kind: '', title: r.text.map(x => x.t).join(' '), details: [], amount: r.amount, balance: r.balance }));
+      n.rows = ok.map(r => ({ date: r.date, kind: '', title: complete(r.text.map(x => x.t).join(' ')), details: [], amount: r.amount, balance: r.balance }));
       st.sections.push(n);
     }
     return st;
@@ -581,7 +590,23 @@
     a.raw = t;
     return a;
   }
-  const ANALYZE = { tr: analyzeTR, revolut: analyzeRevolut, activo: analyzeActivo, outro: analyzeActivo };
+  /** Descrições do novobanco. O que não reconhece segue as regras do ActivoBank, que servem à maioria dos bancos portugueses. */
+  function analyzeOther(r) {
+    const a = base(r), t = r.title;
+    a.raw = t;
+    let m;
+    if (/^DEPOSITO NUMERARIO\b/i.test(t)) a.atm = true;
+    else if (/^PAGAMENTO BAIXO VALOR\b/i.test(t)) { a.card = true; a.merchant = 'Pagamento de baixo valor'; }
+    else if (/^PAGAMENTO PRESTACAO CH\b/i.test(t)) a.merchant = 'Prestação do crédito habitação';
+    else if (/^PAG ESTADO\b/i.test(t)) a.merchant = 'Pagamento ao Estado';
+    else if (/^TRANSFERENCIA CONTA SERVICO\b/i.test(t)) a.savings = true;
+    else if ((m = t.match(/^COMPRA\b.*?\bCARTAO [* ]*\d{3,4}\*? (.+)$/i)) || (m = t.match(/^(?!LEV)(.+?) [\d.,]+ [A-Z]{3} CARTAO [* ]*\d{3,4}\*?$/i))) { a.card = true; a.merchant = m[1]; }
+    else if ((m = t.match(/^COBRANCA SDD (.+?)(?: ADC \S+)?$/i)) || (m = t.match(/^PAG SERV (.+?)(?: (?:App|Online|ATM|MB) [\d ]+)?$/i))) a.merchant = m[1];
+    else if ((m = t.match(/^TRF\b.+? (?:P\/|DE ) ?(.+)$/i))) { a.party = m[1]; a.p2p = /MB ?WAY/i.test(t); }
+    else return analyzeActivo(r);
+    return a;
+  }
+  const ANALYZE = { tr: analyzeTR, revolut: analyzeRevolut, activo: analyzeActivo, outro: analyzeOther };
 
   // ---------------------------------------------------------------- comerciantes conhecidos
   // [padrão, nome a mostrar (ou null para manter o do extrato), categoria, subcategoria]
@@ -728,7 +753,8 @@
     const K = (kind, place, cat, why) => ({ kind, counterId: null, place, categoryId: cat.categoryId, subId: cat.subId, why: why || cat.why || null });
     if (a.atm) {
       const cash = cashAccount(ctx.accounts, accId);
-      return cash ? T(cash.id, 'Levantamento para a conta ' + cash.name) : K('despesa', 'Levantamento', fallbackCat(st, 'despesa'));
+      if (cash) return T(cash.id, (out ? 'Levantamento para a conta ' : 'Depósito a partir da conta ') + cash.name);
+      return out ? K('despesa', 'Levantamento', fallbackCat(st, 'despesa')) : K('receita', 'Depósito em numerário', fallbackCat(st, 'receita'));
     }
     const other = otherSection(ctx, sp);
     let own = a.topup || a.savings || (a.party && ownName(ctx, a.party)) || (sp.st.bank === 'activo' && !sp.sec.isMain && !!a.party);

@@ -32,4 +32,15 @@ assert.equal(p.sections[0].newAccount.initial, 100000);
 const after = C.applyChanges(s, I.changes(s, p).changes);
 assert.equal(C.balances(after)[p.sections[0].newAccount.id], 246350);
 assert(I.plan(after, [I.parse(pdf(base), 'x.pdf')]).rows.every(r => r.dup && !r.include));   // importar outra vez não repete
+// novobanco, «Saldos e Movimentos»: hífenes e parênteses tipográficos, do mais recente para o mais antigo. Nomes inventados.
+const nb = (d, t, a, bal) => [[40, d], [90, d], [150, t], [400, (a < 0 ? '‐ ' : '+ ') + eur(Math.abs(a)) + ' €'], [500, (bal < 0 ? '‐ ' : '+ ') + eur(Math.abs(bal)) + ' €']];
+const st = I.parse(pdf([
+  [[40, 'ANA MARIA EXEMPLO SILVA']], [[40, 'Resumo de Conta']], [[40, 'Saldo Contabilistico'], [180, '+ 20,00 €']], [[40, 'Movimentos ‐ EUR']],
+  [[40, 'Conta 0000 1111 2222 ﴾22‐12‐2026 16:50:18﴿']], [[40, 'DATA'], [90, 'DATA VALOR'], [150, 'DESCRIÇÃO'], [400, 'MOVIMENTO'], [500, 'SALDO CONTROLO']],
+  nb('22‐12‐2026', 'DEPOSITO NUMERARIO ﴾ATM﴿', 2500, 2000), nb('21‐12‐2026', 'COMPRA MB CARTAO **** 123* LOJA EXEMPLO LISBOA', -1000, -500),
+  nb('20‐12‐2026', 'TRF IMEDIATA C/CARTAO ﴾MBWAY﴿‐APP TERCEIROS P/ RUI COSTA', -500, 500), nb('19‐12‐2026', 'TRF CRED SEPA+ Online 123456789 P/ Ana Maria Exem', -9000, 1000),
+  nb('18‐12‐2026', 'COBRANCA SDD AGUAS EXEMPLO ADC 123456', -1000, 10000), nb('17‐12‐2026', 'TRANSFERENCIA CONTA SERVICO DE 0000 1111 3333', 6000, 11000), nb('16‐12‐2026', 'PAGAMENTO BAIXO VALOR CARTAO **** **** ****123*', -250, 5000)]), 'x.pdf');
+assert.deepEqual([st.bankName, st.holder, st.sections[0].opening, st.sections[0].mismatch], ['novobanco', 'ANA MARIA EXEMPLO SILVA', 5250, 0]);
+const q = I.plan(s, [st]).rows.map(r => [r.date.slice(8), r.amount, r.eff.kind, r.eff.place]);
+assert.deepEqual(q, [['16', -250, 'despesa', 'Pagamento de baixo valor'], ['17', 6000, 'transferencia', ''], ['18', -1000, 'despesa', 'Aguas Exemplo'], ['19', -9000, 'transferencia', ''], ['20', -500, 'despesa', 'Rui Costa'], ['21', -1000, 'despesa', 'Loja Exemplo Lisboa'], ['22', 2500, 'transferencia', '']]);
 console.log('ok');
