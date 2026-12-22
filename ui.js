@@ -515,7 +515,7 @@
         <select class="in" data-chg="fcat" aria-label="Categoria"><option value="">Todas as categorias</option>${catOpts}</select>
         ${s.tags.length ? `<select class="in" data-chg="ftag" aria-label="Etiqueta"><option value="">Todas as etiquetas</option>${s.tags.map(t => `<option value="${esc(t.id)}" ${ui.ftag === t.id ? 'selected' : ''}>#${esc(t.name)}</option>`).join('')}</select>` : ''}</div>
       </div><div id="mlist">${movListHTML()}</div>
-      <div class="actions"><button class="btn sm ghost" data-act="import-pdf">${ic('book')}Importar extrato (PDF)</button></div></div>`;
+      <div class="actions"><button class="btn sm ghost" data-act="import-pdf">${ic('book')}Importar extrato (PDF)</button><button class="btn sm ghost" data-act="paste">${ic('edit')}Colar movimentos</button></div></div>`;
   }
 
   // ---------------------------------------------------------------- Resumo
@@ -806,7 +806,7 @@
         <label class="fld"><span>Aviso de orçamento a partir de</span><select class="in" data-chg="warnpct">${[70, 75, 80, 85, 90].map(v => `<option value="${v}" ${st.budgetWarnPct === v ? 'selected' : ''}>${v}% do limite</option>`).join('')}</select></label></section>
       <section class="sec"><h2>Regras de sítio <button class="link" data-act="new-rule">Nova regra</button></h2><p class="muted small">Quando o sítio tem estas palavras, sugiro a categoria. Depois de usares um sítio, repito a categoria que escolheste da última vez.</p>
         <details class="tbl" id="d-rules"><summary>Ver as ${s.rules.length} regras</summary><div class="rows">${s.rules.map(r => `<div class="row static"><span class="mt"><span class="t">${esc(r.pattern)}</span><span class="s">${esc(catEmoji(r.categoryId) + ' ' + catLabel(r.categoryId, r.subId))}</span></span><span class="row-acts"><button class="icon-btn" data-act="edit-rule" data-id="${esc(r.id)}" aria-label="Editar regra ${esc(r.pattern)}">${ic('edit')}</button><button class="icon-btn" data-act="del-rule" data-id="${esc(r.id)}" aria-label="Apagar regra ${esc(r.pattern)}">${ic('trash')}</button></span></div>`).join('') || '<p class="muted">Sem regras.</p>'}</div></details></section>
-      <section class="sec"><h2>Extratos bancários</h2><p class="muted small">Importa os movimentos a partir do PDF do extrato da Trade Republic, da Revolut ou do ActivoBank. O PDF é lido no teu dispositivo e nada é importado sem confirmares.</p><div class="actions"><button class="btn" data-act="import-pdf">${ic('book')}Importar extrato</button></div></section>
+      <section class="sec"><h2>Extratos bancários</h2><p class="muted small">Importa os movimentos a partir do PDF do extrato da Trade Republic, da Revolut ou do ActivoBank. O PDF é lido no teu dispositivo e nada é importado sem confirmares. Para outros bancos, usa «Colar movimentos».</p><div class="actions"><button class="btn" data-act="import-pdf">${ic('book')}Importar extrato</button><button class="btn" data-act="paste">${ic('edit')}Colar movimentos</button></div></section>
       <section class="sec"><h2>Cópia de segurança</h2><p>${age == null ? 'Ainda não fizeste nenhuma cópia.' : 'Última cópia: ' + esc(C.formatDate(C.todayISO(st.lastBackupAt))) + (age >= 1 ? ' (' + plural(Math.floor(age), 'dia', 'dias') + ')' : ' (hoje)') + '.'} A cópia é um ficheiro JSON com tudo: movimentos, contas, categorias, orçamentos, subscrições e definições.</p>
         <div class="actions"><button class="btn pri" data-act="export">${ic('down')}Exportar cópia</button><button class="btn" data-act="import">${ic('up')}Importar cópia</button></div>
         <input type="file" id="imp-file" accept="application/json,.json,text/plain" hidden></section>
@@ -2089,6 +2089,63 @@
     const cls = e.kind === 'transferencia' || e.kind === 'par' || e.kind === 'ignorar' ? 'mute' : out ? '' : 'pos';
     return { icon, title, sub: sub.filter(Boolean).join(', '), amount: (out ? '−' : '+') + money(Math.abs(r.amount)), cls };
   }
+  /** Mostra os Movimentos no mês mais recente do que acabou de entrar. */
+  function showImported(rows) {
+    const dates = rows.filter(r => r.include).map(r => r.date).sort();
+    if (dates.length) { ui.month = C.monthKey(dates[dates.length - 1]); ui.ftype = 'todos'; ui.facc = ''; ui.fcat = ''; ui.ftag = ''; ui.q = ''; }
+    go('movimentos');
+    $$('#toasts .toast:not(.warn)').forEach(t => t.remove());
+  }
+  function pasteFlow() {
+    const sh = sheet('Colar movimentos', 'imp');
+    let text = '', rows = [];
+    const write = () => {
+      sh.body(`<p>Para o que a app não lê sozinha: extratos de outros bancos, recibos, viagens ou uma lista tua.</p>
+        <ol class="facts"><li>Copia as instruções e cola-as no Claude, ou noutra IA, com o teu extrato ou lista.</li><li>Cola aqui a resposta.</li><li>Revê tudo antes de registar.</li></ol>
+        <button class="btn" data-act="pt-guide">${ic('copy')}Copiar instruções</button>
+        <p class="muted small">As instruções levam os nomes das tuas contas, categorias e amigos, sem valores. O que enviares à IA sai da proteção desta app: tira o que não queres partilhar, como IBAN e moradas.</p>
+        <label class="fld"><span>Movimentos, um por linha</span><textarea class="in code" id="pt-txt" rows="9" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="data | tipo | valor | conta | sítio | categoria">${esc(text)}</textarea></label>`);
+      sh.foot(`<button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="pt-read">Rever</button>`);
+    };
+    const review = () => {
+      const bad = rows.filter(r => !r.m), good = rows.filter(r => r.m), dups = good.filter(r => r.dup).length, n = good.filter(r => r.include).length;
+      const sc = sh.el.querySelector('.sheet-b'), top = sc.scrollTop;
+      sh.body(`${bad.length ? `<section class="sec"><h2>Por corrigir <small>${bad.length}</small></h2><p class="muted small">Estas linhas não são registadas. Volta ao texto para as corrigires.</p><div class="rows">${bad.map(r => `<div class="row static imp-row need"><span class="row-main"><span class="mt"><span class="t">Linha ${r.n}: ${esc(r.line.slice(0, 160))}</span><span class="s">${esc(r.errs.join(' '))}</span></span></span></div>`).join('')}</div></section>` : ''}
+        ${good.length ? `<section class="sec"><h2>Movimentos <small>${good.length}</small></h2>${dups ? `<p class="muted small">${dups === 1 ? '1 parece que já está na app e ficou' : dups + ' parecem já estar na app e ficaram'} por marcar.</p>` : ''}<div class="rows">${good.map(r => {
+          const i = movInfo(r.m), old = r.dup && S().movements.find(m => m.id === r.dup.id);
+          return `<div class="row static imp-row${r.include ? '' : ' off'}"><button class="ck" data-act="pt-ck" data-id="${r.uid}" role="checkbox" aria-checked="${r.include}" aria-label="Registar ${esc(i.title)}, ${esc(i.amount)}">${ic('check')}</button>
+            <span class="row-main"><span class="ico">${i.svg || esc(i.icon)}</span><span class="mt"><span class="t">${esc(i.title)}</span><span class="s">${esc([C.formatDate(r.date), i.sub].filter(Boolean).join(', '))}</span>${old ? `<span class="s">Parece já estar na app: ${esc(movInfo(old).title + ', ' + C.formatDate(old.date))}</span>` : ''}</span><span class="amt num ${i.cls}"><span>${esc(i.amount)}</span>${i.where ? `<small>${esc(i.where)}</small>` : ''}</span></span></div>`;
+        }).join('')}</div></section>` : ''}`);
+      sc.scrollTop = top;
+      sh.foot(`<button class="btn" data-act="pt-back">Voltar ao texto</button><button class="btn pri" data-act="pt-go" ${n ? '' : 'disabled'}>${ic('check')}${n ? 'Registar ' + n : 'Nada a registar'}</button>`);
+    };
+    sh.on({
+      close: () => sh.dismiss(),
+      'pt-guide': async () => {
+        const g = Imp.textGuide(S());
+        try { await navigator.clipboard.writeText(g); toast('Instruções copiadas. Cola-as na conversa com a IA.'); }
+        catch (e) { const t = sh.el.querySelector('#pt-txt'); t.value = g; t.focus(); t.select(); toast('Não consegui copiar sozinho: o texto está selecionado, copia-o tu.', { kind: 'warn' }); }
+      },
+      'pt-read': () => {
+        text = sh.el.querySelector('#pt-txt').value;
+        rows = Imp.parseText(S(), text, now());
+        if (!rows.length) { toast('Cola primeiro os movimentos.'); return; }
+        review();
+        sh.el.querySelector('.sheet-b').scrollTop = 0;
+      },
+      'pt-back': write,
+      'pt-ck': el => { const r = rows.find(x => x.uid === el.dataset.id); r.include = !r.include; review(); sh.el.querySelector(`.ck[data-id="${r.uid}"]`).focus({ preventScroll: true }); },
+      'pt-go': () => {
+        const changes = Imp.textChanges(rows), bad = rows.filter(r => !r.m).length;
+        const inv = guard(() => St.commit(changes));
+        if (!inv) return;
+        sh.close();
+        showImported(rows);
+        toast('Registei ' + plural(changes.length, 'movimento', 'movimentos') + (bad ? ' (' + plural(bad, 'linha por corrigir ficou', 'linhas por corrigir ficaram') + ' de fora)' : '') + '.', { undo: inv, ms: 9000 });
+      },
+    });
+    write();
+  }
   function reviewStatements(sts, errs) {
     let plan = Imp.plan(S(), sts);
     const view = { filter: 'importar' };
@@ -2180,10 +2237,7 @@
         const inv = guard(() => St.commit(res.changes));
         if (!inv) return;
         sh.close();
-        const dates = plan.rows.filter(r => r.include).map(r => r.date).sort();
-        if (dates.length) { ui.month = C.monthKey(dates[dates.length - 1]); ui.ftype = 'todos'; ui.facc = ''; ui.fcat = ''; ui.ftag = ''; ui.q = ''; }
-        go('movimentos');
-        $$('#toasts .toast:not(.warn)').forEach(t => t.remove());
+        showImported(plan.rows);
         toast('Importei ' + plural(res.made, 'movimento', 'movimentos') + (res.confirmed ? ' e confirmei ' + res.confirmed : '') + (res.skipped ? ' (' + res.skipped + ' com dados em falta ficaram de fora)' : '') + '.', { undo: inv, ms: 9000 });
       },
     });
@@ -2779,7 +2833,7 @@
   function moreSheet() {
     const sh = sheet('Mais');
     sh.body(`<div class="more-grid">${['contas', 'investimentos', 'amigos', 'orcamentos', 'subscricoes', 'recorrentes', 'etiquetas', 'categorias', 'definicoes'].map(v => `<button class="more-i" data-act="go" data-v="${v}" ${ui.view === v ? 'aria-current="page"' : ''}>${ic(VIEWS[v].i)}<span>${VIEWS[v].t}</span></button>`).join('')}</div>
-      <div class="actions"><button class="btn" data-act="new" data-type="transferencia">${ic('swap')}Transferir</button><button class="btn" data-act="inv-update">${ic('trend')}Atualizar investimentos</button><button class="btn" data-act="import-pdf">${ic('book')}Importar extrato</button><button class="btn" data-act="export">${ic('down')}Cópia de segurança</button></div>`);
+      <div class="actions"><button class="btn" data-act="new" data-type="transferencia">${ic('swap')}Transferir</button><button class="btn" data-act="inv-update">${ic('trend')}Atualizar investimentos</button><button class="btn" data-act="import-pdf">${ic('book')}Importar extrato</button><button class="btn" data-act="paste">${ic('edit')}Colar movimentos</button><button class="btn" data-act="export">${ic('down')}Cópia de segurança</button></div>`);
   }
   function syncSheet() {
     const [cls, label, text] = syncInfo();
@@ -2912,6 +2966,7 @@
     export: () => doExport(),
     import: () => importFlow(),
     'import-pdf': () => { closeAll(); statementFlow(); },
+    paste: () => { closeAll(); pasteFlow(); },
     sair: () => signOut(),
     'mudar-pw': () => passwordSheet({ title: 'Mudar palavra-passe', html: '<p class="muted small">Os outros dispositivos onde entraste vão pedir a palavra-passe nova.</p>', nova: true, ok: 'Mudar', run: async (a, b) => { await Nuvem.mudarPalavraPasse(a, b); toast('Palavra-passe mudada.'); } }),
     'novo-codigo': () => passwordSheet({ title: 'Novo código de recuperação', html: '<p>O código anterior deixa de servir assim que confirmares o novo.</p>', ok: 'Continuar', run: async p => { const box = document.createElement('div'); box.className = 'code-over'; await Nuvem.novoCodigo(p, box, () => { box.remove(); toast('Código novo guardado.'); }); document.body.append(box); } }),

@@ -388,11 +388,11 @@
     const lines = toLines(items);
     if (!lines.length) throw err('Este PDF não tem texto que eu consiga ler (pode ser uma imagem digitalizada).');
     const bank = detect(lines);
-    if (!bank) throw err('Não reconheci o banco deste extrato. Por agora leio extratos da Trade Republic, da Revolut e do ActivoBank.');
+    if (!bank) throw err('Não reconheci o banco deste extrato. Por agora leio extratos da Trade Republic, da Revolut e do ActivoBank. Para outros bancos, usa «Colar movimentos».');
     const st = PARSERS[bank](lines);
     st.file = fileName || null;
     for (const sec of st.sections) finalize(st, sec);
-    if (!st.sections.some(s => s.rows.length)) st.warnings.push('Não encontrei movimentos neste extrato.');
+    if (!st.sections.some(s => s.rows.length)) throw err(`É um extrato de ${st.bankName}, mas não encontrei movimentos. Se os tem, o formato é diferente dos que conheço: usa «Colar movimentos».`);
     return st;
   }
 
@@ -878,7 +878,118 @@
     return C.normMovement(m);
   }
 
-  const Importer = { parse, plan, refresh, setMapping, setRow, changes, toLines, parseAmount, titleCase, cleanMerchant, personLike, detect, ibanTail, accountByHint };
+  // ---------------------------------------------------------------- movimentos colados
+  /* Uma linha por movimento: data | tipo | valor | conta | sítio | categoria | extras (ver textGuide).
+     O texto costuma vir de uma IA, por isso nada é adivinhado: um nome que não existe na app dá erro nessa linha. */
+  const DEBT_WORDS = ['emprestei', 'devolveram', 'pedi', 'devolvi'];
+  const named = (list, name) => list.find(x => !x.archived && C.placeKey(x.name) === C.placeKey(name));
+  function parseLine(state, line, now) {
+    const cols = line.replace(/^\|/, '').replace(/\|$/, '').split('|').map(s => s.trim());
+    if (cols.length < 4) return { m: null, errs: ['Não percebi esta linha.'] };
+    const errs = [], extra = {};
+    const pick = (list, name, what) => { const x = named(list, name || ''); if (!x) errs.push(name ? `Não tens ${what} «${name}».` : `Falta ${what}.`); return x ? x.id : null; };
+    const rest = cols.slice(4).filter(c => { const x = c.match(/^(dividir|pago por|nota)\s*:\s*(.+)$/i); if (x) extra[x[1].toLowerCase()] = x[2]; return !x; });
+    const word = words(cols[1]).toLowerCase(), debt = DEBT_WORDS.includes(word);
+    const m = { id: C.uid('mv'), type: debt ? 'divida' : word, status: 'ok', date: C.isISODate(cols[0]) ? cols[0] : dmy(cols[0]), amount: C.parseMoney(cols[2]), note: extra.nota, createdAt: now, updatedAt: now };
+    if (!m.date) errs.push('A data tem de ser como 2026-12-22 ou 22/12/2026.');
+    if (!(m.amount > 0)) errs.push('O valor tem de ser em euros e maior que zero, por exemplo 12,50.');
+    if (word !== 'despesa' && (extra.dividir || extra['pago por'])) errs.push('Só uma despesa pode ser dividida ou paga por um amigo.');
+    if (rest.length > (debt ? 1 : word === 'transferencia' ? 0 : 2) && rest.some(Boolean)) errs.push('Esta linha tem colunas a mais.');
+    if (debt) {
+      m.debtType = word;
+      m.accountId = pick(state.accounts, cols[3], 'a conta');
+      m.friendId = pick(state.friends, rest[0], 'o amigo');
+    } else if (word === 'transferencia') {
+      const [from, to] = cols[3].split('>').map(s => s.trim());
+      m.accountId = pick(state.accounts, from, 'a conta');
+      m.toAccountId = pick(state.accounts, to, 'a conta de destino');
+    } else if (['despesa', 'receita', 'reembolso'].includes(word)) {
+      m.place = rest[0] || '';
+      if (extra['pago por']) m.paidByFriendId = pick(state.friends, extra['pago por'], 'o amigo');
+      else m.accountId = pick(state.accounts, cols[3], 'a conta');
+      const [cn, sn] = (rest[1] || '').split(/[>›]/).map(s => s.trim());
+      if (cn) {
+        const c = named(state.categories.filter(x => x.kind === (word === 'receita' ? 'receita' : 'despesa')), cn);
+        if (!c) errs.push(`Não tens a categoria «${cn}».`);
+        else { m.categoryId = c.id; if (sn) m.subId = pick(c.subs, sn, 'a subcategoria'); }
+      } else Object.assign(m, suggestFor(state, m.place, word, {}));
+      m.splits = (extra.dividir || '').split('+').filter(s => s.trim()).map(s => {
+        const x = s.trim().match(/^(.+?)\s+([\d.,]+)\s*€?$/);
+        if (!x) { errs.push('A divisão tem de ser como «dividir: Ana 5,00 + Rui 3,00».'); return null; }
+        return { friendId: pick(state.friends, x[1], 'o amigo'), amount: C.parseMoney(x[2]) };
+      });
+    } else errs.push(`Não conheço o tipo «${cols[1]}».`);
+    const n = errs.length ? null : C.normMovement(m);
+    if (n) errs.push(...C.validateMovement(state, n));
+    return { m: errs.length ? null : n, errs };
+  }
+  /** Lê os movimentos colados e assinala os que já estão na app. Não grava nada. */
+  function parseText(state, text, now) {
+    const rows = [];
+    String(text || '').split(/\r?\n/).forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line || /^(```|[|\s:-]+$|\|?\s*data\s*\|)/i.test(line)) return;   // linhas vazias, cercas de código e cabeçalhos de tabela
+      rows.push(Object.assign({ uid: String(i), n: i + 1, line, dup: null }, parseLine(state, line, now + i)));
+    });
+    const ok = rows.filter(r => r.m);
+    for (const r of ok) { const [d] = C.accountDeltas(r.m); Object.assign(r, { date: r.m.date, acc: d && d[0], amount: d && d[1], eff: { kind: r.m.type, place: r.m.place } }); }
+    dedupe(state, ok);
+    // Uma despesa paga por um amigo não mexe em contas: compara-se diretamente.
+    for (const r of ok) if (r.m.paidByFriendId) { const x = state.movements.find(o => o.paidByFriendId === r.m.paidByFriendId && o.date === r.date && o.amount === r.m.amount); if (x) r.dup = { id: x.id, how: 'manual' }; }
+    for (const r of rows) r.include = !!r.m && !r.dup;
+    return rows;
+  }
+  /** Alterações a gravar. Um «devolveram» igual à parte de um amigo numa despesa colada fica ligado a ela. */
+  function textChanges(rows) {
+    const ms = rows.filter(r => r.include).map(r => C.normMovement(r.m));
+    for (const p of ms) for (const e of p.debtType === 'devolveram' ? ms : []) {
+      const s = !p.linkedId && e.date <= p.date && e.splits.find(x => x.friendId === p.friendId && x.amount === p.amount && !x.paid);
+      if (s) { s.paid = true; s.paymentId = p.id; p.linkedId = e.id; }
+    }
+    return ms.map(m => ({ coll: 'movements', id: m.id, value: m }));
+  }
+  /** Instruções para uma IA preparar o texto. Leva nomes de contas, categorias e amigos, mas nenhum valor. */
+  function textGuide(state) {
+    const list = a => a.filter(x => !x.archived).map(x => '- ' + x.name).join('\n') || '(nenhum)';
+    const cats = kind => state.categories.filter(c => c.kind === kind).map(c => '- ' + c.name + (c.subs.length ? ' > ' + c.subs.map(s => s.name).join('; ') : '')).join('\n');
+    return `Converte os movimentos que te enviar para o formato da minha app de despesas, um por linha:
+
+data | tipo | valor | conta | sítio | categoria > subcategoria | extras
+
+Tipos:
+- despesa, receita ou reembolso (devolução de uma compra)
+- transferência, entre contas minhas: data | transferência | valor | conta de origem > conta de destino
+- emprestei, devolveram, pedi ou devolvi, dinheiro com amigos: data | tipo | valor | conta | nome do amigo
+
+Extras, só quando fizerem falta:
+- dividir: Nome 5,00 + Nome 3,00 (a parte de cada amigo; o valor da linha é o total)
+- pago por: Nome (um amigo pagou; deixa a conta vazia)
+- nota: texto
+
+Exemplo:
+2026-12-22 | despesa | 24,00 | conta | Restaurante | categoria > subcategoria | dividir: Nome 12,00
+
+Regras:
+- Data AAAA-MM-DD. Valor em euros, sempre positivo, com vírgula.
+- Usa só os nomes abaixo, escritos tal e qual. Se tiveres dúvidas, pergunta-me antes de responder.
+- Não inventes nem juntes movimentos. No fim, diz-me quantos são e o total, para eu conferir.
+- Põe as linhas num bloco de código, sem mais nada lá dentro.
+
+Contas:
+${list(state.accounts)}
+
+Categorias de despesa e reembolso (subcategorias separadas por ponto e vírgula):
+${cats('despesa')}
+
+Categorias de receita:
+${cats('receita')}
+
+Amigos:
+${list(state.friends)}
+`;
+  }
+
+  const Importer = { parseText, textChanges, textGuide, parse, plan, refresh, setMapping, setRow, changes, toLines, parseAmount, titleCase, cleanMerchant, personLike, detect, ibanTail, accountByHint };
   root.Importer = Importer;
   if (typeof module !== 'undefined' && module.exports) module.exports = Importer;
 })(typeof window !== 'undefined' ? window : globalThis);
