@@ -1,4 +1,4 @@
-/* Importação de extratos bancários em PDF — Trade Republic, Revolut e ActivoBank.
+/* Importação de extratos bancários em PDF — Trade Republic, Revolut, ActivoBank e outros com saldo em cada linha.
    Recebe o texto do PDF com posições ({p, x, y, s}), reconhece o banco, separa os movimentos,
    confere-os com os saldos do extrato e propõe como registar cada um: categoria, transferência
    entre as tuas contas, reembolso de amigos, repetidos. Não grava nada: a interface mostra a
@@ -343,6 +343,134 @@
     return st;
   }
 
+  // ---------------------------------------------------------------- outros bancos
+  /* Sem formato conhecido: procura linhas com data, descrição, valor e saldo, e só aceita o extrato se cada valor explicar
+     a passagem de um saldo para o seguinte. Uma linha perdida ou mal lida quebra a conta, e aí não se importa nada.
+     shortcut: extratos sem saldo em cada linha (cartões de crédito, N26) não passam; precisam de um leitor próprio. */
+  const BANKS = [[/CAIXA GERAL DE DEPOSITOS|CAIXADIRECTA/, 'Caixa Geral de Depósitos'], [/ACTIVO ?BANK/, 'ActivoBank'], [/MILLENNIUM/, 'Millennium bcp'], [/SANTANDER/, 'Santander'], [/NOVO ?BANCO/, 'novobanco'], [/\bBPI\b/, 'BPI'], [/MONTEPIO/, 'Montepio'], [/CREDITO AGRICOLA/, 'Crédito Agrícola'], [/BANKINTER/, 'Bankinter'], [/\bABANCA\b/, 'ABANCA'], [/BANCO CTT/, 'Banco CTT'], [/\bMOEY\b/, 'moey!'], [/\bWISE\b/, 'Wise'], [/REVOLUT/, 'Revolut'], [/TRADE REPUBLIC/, 'Trade Republic']];
+  const GLUED = /^(.*\S)\s+([-−+]?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}|[-−+]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})$/;
+  /** Valores no fim de uma linha, da esquerda para a direita, e o que sobra dela. «100,00 D» é negativo. */
+  function moneyTail(items) {
+    const rest = [], ms = [];
+    for (const i of items) {
+      if (/^(€|EUR)$/i.test(i.s)) continue;
+      const p = rest[rest.length - 1];
+      if (/^[DC]$/.test(i.s) && p && parseAmount(p.s)) rest[rest.length - 1] = Object.assign({}, p, { s: p.s + ' ' + i.s });
+      else rest.push(i);
+    }
+    while (rest.length) {
+      const it = rest[rest.length - 1], dc = it.s.match(/^(.*\d)\s?([DC])$/), a = parseAmount((dc ? dc[1] : it.s).replace(/^\+\s?/, ''));
+      if (a) { ms.unshift({ cents: dc && dc[2] === 'D' ? -Math.abs(a.cents) : a.cents, x: it.x + it.w, cur: a.cur }); rest.pop(); continue; }
+      const t = it.s.replace(/\s?(€|EUR)$/, '').match(GLUED);
+      if (!t) break;
+      const w = it.w * t[1].length / it.s.length;
+      rest[rest.length - 1] = Object.assign({}, it, { s: t[1], w });
+      ms.unshift({ cents: parseAmount(t[2].replace(/^\+/, '')).cents, x: it.x + it.w - (it.s.length - t[0].length), cur: null });
+    }
+    return { ms, rest };
+  }
+  /** Data no início de um texto: números por interpretar, ou dia e mês por extenso. */
+  function dateHead(s) {
+    let m = s.match(/^(\d{1,4})([./-])(\d{1,2})(?:\2(\d{2,4}))?(?=\s|$)/);
+    if (m) return { n: [m[1], m[3], m[4]], len: m[0].length };
+    m = up(s).match(/^(\d{1,2})[ /-]?(?:DE )?([A-Z]{3,9})\.?(?:[ /-](?:DE )?(\d{4}))?(?=\s|$)/);
+    const mon = m && (MON_LONG[m[2]] || (m[2].length === 3 && MON[m[2]]));
+    return mon ? { ymd: [m[3], mon, m[1]], len: m[0].length } : null;
+  }
+  /** Lê todas as datas da mesma maneira: a que dá datas válidas, mais juntas e mais perto da data do extrato. */
+  function readDates(heads, ref) {
+    const year = ([y, m, d]) => {
+      if (y) return ymd(y.length === 2 ? '20' + y : y, m, d);
+      return [-1, 0, 1].map(k => ymd(+ref.slice(0, 4) + k, m, d)).filter(Boolean).sort((a, b) => Math.abs(C.daysBetween(a, ref)) - Math.abs(C.daysBetween(b, ref)))[0] || null;
+    };
+    let best = null;
+    for (const read of [n => [n[2], n[1], n[0]], n => (n[2] ? n : [null, n[0], n[1]])]) {
+      const ds = heads.map(h => year(h.ymd || read(h.n)));
+      if (ds.some(d => !d)) continue;
+      const s = ds.slice().sort(), score = C.daysBetween(s[0], s[s.length - 1]) + Math.abs(C.daysBetween(s[s.length - 1], ref));
+      if (!best || score < best.score) best = { ds, score };
+    }
+    return best && best.ds;
+  }
+  /** Confirma a sequência de saldos e tira dela o sinal de cada valor. `k`: posição do saldo a contar da direita. */
+  function followBalances(rows, opening, k) {
+    const out = [], xs = { 1: [], '-1': [] };
+    let bal = opening, first = null, signed = false;
+    for (const r of rows) {
+      const b = r.ms[r.ms.length - k], vals = r.ms.slice(0, -k);
+      if (!b || !vals.length) return null;
+      if (vals.some(v => v.cents < 0)) signed = true;
+      if (bal == null) { first = { r, b, vals: vals.filter(v => v.cents) }; if (first.vals.length !== 1) return null; out.push(null); } else {
+        const diff = b.cents - bal, hit = vals.find(v => v.cents === diff) || vals.find(v => v.cents > 0 && v.cents === -diff);
+        if (!hit) return null;
+        if (diff) { xs[Math.sign(diff)].push(hit.x); out.push(Object.assign({}, r, { amount: diff, balance: b.cents })); }
+      }
+      bal = b.cents;
+    }
+    if (out.length < (first ? 2 : 1)) return null;
+    if (first) {
+      // Sem saldo inicial, o sinal do primeiro valor vem da coluna em que está.
+      const v = first.vals[0], far = s => (xs[s].length ? Math.min(...xs[s].map(x => Math.abs(x - v.x))) : null), i = far(1), o = far(-1);
+      const sign = signed ? Math.sign(v.cents) : i != null && o != null ? (i === o ? 0 : i < o ? 1 : -1) : i != null ? (i < 8 ? 1 : -1) : (o < 8 ? -1 : 1);
+      if (!sign) return null;
+      out[0] = Object.assign({}, first.r, { amount: sign * Math.abs(v.cents), balance: first.b.cents });
+    }
+    return out;
+  }
+  function parseOther(lines) {
+    const raw = [];
+    let sec = { rows: [], opening: null, closing: null }, last = null, above = null, firstRow = null;
+    raw.push(sec);
+    for (const l of lines) {
+      const { ms, rest } = moneyTail(l.items);
+      let t = rest.map(i => i.s).join(' ');
+      const h = dateHead(t);
+      if (h) { t = t.slice(h.len).trim(); const h2 = dateHead(t); if (h2) t = t.slice(h2.len).trim(); }
+      const u = up(t);
+      if (ms.length && /^(SALDO (INICIAL|ANTERIOR)|(OPENING|STARTING|PREVIOUS) BALANCE)/.test(u)) {
+        const v = ms[ms.length - 1].cents;
+        if (sec.rows.length) { sec = { rows: [], opening: null, closing: null }; raw.push(sec); }
+        sec.opening = v; last = null;
+      } else if (ms.length && /^(SALDO (FINAL|ATUAL|ACTUAL)|(CLOSING|ENDING) BALANCE)/.test(u)) { if (sec.rows.length) sec.closing = ms[ms.length - 1].cents; last = null; }
+      else if (/^(SALDO|TOTAL|A TRANSPORTAR|TRANSPORTE)\b/.test(u)) last = null;
+      else if (h && ms.length > (t ? 0 : 1)) {
+        const x = (rest.find(i => !dateHead(i.s)) || rest[0]).x, text = t ? [{ t, y: l.y }] : [];
+        // Data a meio de uma descrição de duas linhas: a primeira linha dela ficou logo acima.
+        if (!t && above && above.page === l.page && l.y - above.y < 9) { if (last && last.text[last.text.length - 1] === above) last.text.pop(); text.push(above); }
+        last = { h, ms, text, page: l.page, y: l.y, x: t ? x : 0 };
+        sec.rows.push(last);
+        firstRow = firstRow || l;
+      } else if (!h && !ms.length) {
+        above = { t, y: l.y, page: l.page };
+        if (last && last.text.length < 3 && l.page === last.page && l.y - last.y < 14 && l.items[0].x >= last.x - 3) { last.text.push(above); last.y = l.y; } else last = null;
+      } else last = null;
+    }
+    const found = raw.filter(s => s.rows.length);
+    if (!found.length) return null;
+    const p1 = lines.filter(l => l.page === 1), k1 = firstRow.page === 1 ? p1.indexOf(firstRow) : p1.length;
+    const head = up(p1.slice(0, k1).map(l => l.text).join(' ')), foot = up(p1.filter(l => l.y > l.ph * 0.85).map(l => l.text).join(' '));
+    const full = [...(head + ' ' + foot).matchAll(/\b(\d{2})[/.-](\d{2})[/.-](\d{4})\b|\b(\d{4})[/.-](\d{2})[/.-](\d{2})\b/g)].map(m => (m[1] ? ymd(m[3], m[2], m[1]) : ymd(m[4], m[5], m[6]))).concat(longDate(head)).filter(d => d && d <= C.todayISO()).sort();
+    const all = found.flatMap(s => s.rows), ds = readDates(all.map(r => r.h), full[full.length - 1] || C.todayISO());
+    if (!ds) return null;
+    all.forEach((r, i) => { r.date = ds[i]; });
+    const name = BANKS.find(([re]) => re.test(head)) || BANKS.find(([re]) => re.test(foot));
+    const pt = head.match(/\bPT ?50(?: ?\d){21}\b/), cur = all.map(r => r.ms[r.ms.length - 1].cur).find(Boolean) || (head.match(/\bMOEDA:? ([A-Z]{3})\b/) || [])[1];
+    const st = { bank: 'outro', bankName: name ? name[1] : 'Outro banco', holder: null, sections: [], warnings: [] };
+    for (const s of found) {
+      const down = s.rows[0].date > s.rows[s.rows.length - 1].date;   // do mais recente para o mais antigo
+      const rows = down ? s.rows.slice().reverse() : s.rows, open = down ? null : s.opening;
+      const ok = followBalances(rows, open, 1) || followBalances(rows, open, 2);
+      if (!ok) return null;
+      const n = newSection(found.length > 1 ? 'Conta ' + (st.sections.length + 1) : 'Conta', cur);
+      n.iban = st.sections.length ? null : pt ? compact(pt[0]) : findIban(head);
+      n.opening = ok[0].balance - ok[0].amount;
+      n.closing = down ? null : s.closing;
+      n.rows = ok.map(r => ({ date: r.date, kind: '', title: r.text.map(x => x.t).join(' '), details: [], amount: r.amount, balance: r.balance }));
+      st.sections.push(n);
+    }
+    return st;
+  }
+
   // ---------------------------------------------------------------- leitura
   const PARSERS = { tr: parseTR, revolut: parseRevolut, activo: parseActivo };
   function detect(lines) {
@@ -375,7 +503,7 @@
     if (!sec.from && sec.rows.length) sec.from = sec.rows.map(r => r.date).sort()[0];
     if (!sec.to && sec.rows.length) sec.to = sec.rows.map(r => r.date).sort().slice(-1)[0];
     const tail = sec.number ? sec.number.slice(-8) : (sec.iban ? ibanTail(sec.iban) : null);
-    sec.id = [st.bank, st.bank === 'revolut' ? sec.currency : null, tail || C.slug(sec.label)].filter(Boolean).join(':');
+    sec.id = [st.bank, st.bank === 'revolut' ? sec.currency : null, tail || C.slug((st.bank === 'outro' ? st.bankName + ' ' : '') + sec.label)].filter(Boolean).join(':');
     const seen = {};
     for (const r of sec.rows) {
       const base = sec.id + '|' + r.date + '|' + r.amount + '|';
@@ -388,11 +516,16 @@
     const lines = toLines(items);
     if (!lines.length) throw err('Este PDF não tem texto que eu consiga ler (pode ser uma imagem digitalizada).');
     const bank = detect(lines);
-    if (!bank) throw err('Não reconheci o banco deste extrato. Por agora leio extratos da Trade Republic, da Revolut e do ActivoBank. Para outros bancos, usa «Colar movimentos».');
-    const st = PARSERS[bank](lines);
+    let st = bank && PARSERS[bank](lines);
+    const empty = x => !x || !x.sections.some(s => s.rows.length);
+    if (empty(st)) {
+      const other = parseOther(lines);
+      if (other) st = other;
+      else if (!st) throw err('Não consegui ler este extrato com segurança. Fora da Trade Republic, da Revolut e do ActivoBank, preciso de data, valor e saldo em cada linha. Usa «Colar movimentos».');
+    }
     st.file = fileName || null;
     for (const sec of st.sections) finalize(st, sec);
-    if (!st.sections.some(s => s.rows.length)) throw err(`É um extrato de ${st.bankName}, mas não encontrei movimentos. Se os tem, o formato é diferente dos que conheço: usa «Colar movimentos».`);
+    if (empty(st)) throw err(`É um extrato de ${st.bankName}, mas não encontrei movimentos. Se os tem, o formato é diferente dos que conheço: usa «Colar movimentos».`);
     return st;
   }
 
@@ -448,7 +581,7 @@
     a.raw = t;
     return a;
   }
-  const ANALYZE = { tr: analyzeTR, revolut: analyzeRevolut, activo: analyzeActivo };
+  const ANALYZE = { tr: analyzeTR, revolut: analyzeRevolut, activo: analyzeActivo, outro: analyzeActivo };
 
   // ---------------------------------------------------------------- comerciantes conhecidos
   // [padrão, nome a mostrar (ou null para manter o do extrato), categoria, subcategoria]
@@ -614,7 +747,7 @@
     if (a.fee) return K(out ? 'despesa' : 'reembolso', placeFor(a), catRef(st, 'taxas', 'Comissões', 'despesa') || fallbackCat(st, 'despesa'), 'Comissão do banco');
     const place = placeFor(a);
     if (out) return K('despesa', place, suggestFor(st, place, 'despesa', a));
-    if (a.card || (a.merchant && sp.st.bank !== 'activo')) return K('reembolso', place, suggestFor(st, place, 'despesa', a), 'Devolução de uma compra');
+    if (a.card || (a.merchant && ['tr', 'revolut'].includes(sp.st.bank))) return K('reembolso', place, suggestFor(st, place, 'despesa', a), 'Devolução de uma compra');
     if (a.p2p || personLike(a.party)) {
       const c = suggestFor(st, null, 'despesa', a, null);
       return K('reembolso', place, c, 'Dinheiro de outra pessoa: abate às despesas, não conta como receita');

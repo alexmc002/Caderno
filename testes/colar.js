@@ -53,6 +53,6 @@ const g = I.textGuide(Object.assign({}, s, { accounts: s.accounts.map((a, i) => 
 for (const x of s.accounts.concat(s.categories, s.friends)) assert(g.includes(x.name), x.name);
 assert(!/9876/.test(g));
 // Extratos que a app não conhece.
-assert.throws(() => I.parse([{ p: 1, x: 10, y: 10, w: 90, h: 800, s: 'Banco Exemplo, extrato de dezembro' }]), e => e.user && /Não reconheci o banco/.test(e.message));
+assert.throws(() => I.parse([{ p: 1, x: 10, y: 10, w: 90, h: 800, s: 'Banco Exemplo, extrato de dezembro' }]), e => e.user && /com segurança.*Colar movimentos/.test(e.message));
 assert.throws(() => I.parse([]), e => e.user && /não tem texto/.test(e.message));
 console.log('ok');

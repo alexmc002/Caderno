@@ -806,7 +806,7 @@
         <label class="fld"><span>Aviso de orçamento a partir de</span><select class="in" data-chg="warnpct">${[70, 75, 80, 85, 90].map(v => `<option value="${v}" ${st.budgetWarnPct === v ? 'selected' : ''}>${v}% do limite</option>`).join('')}</select></label></section>
       <section class="sec"><h2>Regras de sítio <button class="link" data-act="new-rule">Nova regra</button></h2><p class="muted small">Quando o sítio tem estas palavras, sugiro a categoria. Depois de usares um sítio, repito a categoria que escolheste da última vez.</p>
         <details class="tbl" id="d-rules"><summary>Ver as ${s.rules.length} regras</summary><div class="rows">${s.rules.map(r => `<div class="row static"><span class="mt"><span class="t">${esc(r.pattern)}</span><span class="s">${esc(catEmoji(r.categoryId) + ' ' + catLabel(r.categoryId, r.subId))}</span></span><span class="row-acts"><button class="icon-btn" data-act="edit-rule" data-id="${esc(r.id)}" aria-label="Editar regra ${esc(r.pattern)}">${ic('edit')}</button><button class="icon-btn" data-act="del-rule" data-id="${esc(r.id)}" aria-label="Apagar regra ${esc(r.pattern)}">${ic('trash')}</button></span></div>`).join('') || '<p class="muted">Sem regras.</p>'}</div></details></section>
-      <section class="sec"><h2>Extratos bancários</h2><p class="muted small">Importa os movimentos a partir do PDF do extrato da Trade Republic, da Revolut ou do ActivoBank. O PDF é lido no teu dispositivo e nada é importado sem confirmares. Para outros bancos, usa «Colar movimentos».</p><div class="actions"><button class="btn" data-act="import-pdf">${ic('book')}Importar extrato</button><button class="btn" data-act="paste">${ic('edit')}Colar movimentos</button></div></section>
+      <section class="sec"><h2>Extratos bancários</h2><p class="muted small">Importa os movimentos a partir do PDF do extrato da Trade Republic, da Revolut, do ActivoBank ou de outro banco que mostre o saldo em cada linha. O PDF é lido no teu dispositivo e nada é importado sem confirmares. Se não der, usa «Colar movimentos».</p><div class="actions"><button class="btn" data-act="import-pdf">${ic('book')}Importar extrato</button><button class="btn" data-act="paste">${ic('edit')}Colar movimentos</button></div></section>
       <section class="sec"><h2>Cópia de segurança</h2><p>${age == null ? 'Ainda não fizeste nenhuma cópia.' : 'Última cópia: ' + esc(C.formatDate(C.todayISO(st.lastBackupAt))) + (age >= 1 ? ' (' + plural(Math.floor(age), 'dia', 'dias') + ')' : ' (hoje)') + '.'} A cópia é um ficheiro JSON com tudo: movimentos, contas, categorias, orçamentos, subscrições e definições.</p>
         <div class="actions"><button class="btn pri" data-act="export">${ic('down')}Exportar cópia</button><button class="btn" data-act="import">${ic('up')}Importar cópia</button></div>
         <input type="file" id="imp-file" accept="application/json,.json,text/plain" hidden></section>
@@ -2030,6 +2030,7 @@
   function statementFlow() {
     const sh = sheet('Importar extratos', 'dlg');
     sh.body(`<p>Escolhe um ou mais extratos em PDF da <b>Trade Republic</b>, da <b>Revolut</b> ou do <b>ActivoBank</b>. Podes escolher vários ao mesmo tempo.</p>
+      <p>Também tento ler os de <b>outros bancos</b>, se tiverem o saldo em cada linha. Só os aceito se todos os valores baterem certo com os saldos.</p>
       <ul class="facts"><li>O PDF é lido aqui, no teu dispositivo, e não é enviado para lado nenhum.</li><li>Antes de importar, mostro-te tudo: categorias, transferências entre as tuas contas e o que já está na app.</li><li>Movimentos de antes do saldo inicial de uma conta contam no Resumo, mas não mexem no saldo.</li></ul>
       <p class="imp-status" id="st-status" role="status" aria-live="polite"></p>`);
     sh.foot(`<button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="st-pick">${ic('up')}Escolher PDF</button>`);
@@ -2167,6 +2168,7 @@
       else {
         lines.push(okBal ? `<p class="small ok-line">${ic('check')}Conferi os ${n} movimentos com os saldos do extrato${sec.closing != null ? ', final ' + esc(money(sec.closing)) : ''}</p>`
           : `<p class="small warn-line">${ic('alert')}${sec.mismatch ? plural(sec.mismatch, 'valor não bate', 'valores não batem') + ' certo com o saldo do extrato — confirma esses movimentos.' : 'Não consegui conferir os saldos deste extrato.'}</p>`);
+        if (sp.st.bank === 'outro') lines.push(`<p class="small warn-line">${ic('alert')}Ainda não conheço bem o formato deste banco. Confirma as datas e as descrições antes de importar.</p>`);
         lines.push(`<label class="imp-map"><span>Para a conta</span><select class="in" data-chg="imp-map" data-id="${esc(sp.uid)}">${accOpts(sp)}</select></label>`);
         if (a && sp.accountId !== 'skip') {
           const since = C.accountSince(S(), a);

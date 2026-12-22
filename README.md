@@ -11,8 +11,8 @@ App de finanças pessoais em português: despesas, receitas, contas, orçamentos
 - **Despesas partilhadas:** divide com amigos e vê quem deve a quem.
 - **Subscrições, recorrentes e orçamentos:** com aviso quando te aproximas do limite.
 - **Investimentos:** posições, custo e ganhos.
-- **Extratos em PDF:** importa da Trade Republic, da Revolut e do ActivoBank. O PDF é lido no dispositivo e não é enviado.
-- **Colar movimentos:** para outros bancos, recibos ou listas, com instruções para uma IA preparar o texto. Nada é registado sem confirmação.
+- **Extratos em PDF:** importa da Trade Republic, da Revolut e do ActivoBank, e tenta ler os de outros bancos que mostrem o saldo em cada linha. O PDF é lido no dispositivo e não é enviado.
+- **Colar movimentos:** para extratos que a app não lê, recibos ou listas, com instruções para uma IA preparar o texto. Nada é registado sem confirmação.
 - **Cópias de segurança:** exporta e importa tudo num ficheiro JSON.
 
 ## Instalar no telemóvel
