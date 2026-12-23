@@ -478,7 +478,7 @@
   // ---------------------------------------------------------------- Movimentos
   function filteredMovements() {
     const s = S();
-    const q = C.placeKey(ui.q);
+    const q = C.placeKey(ui.q), byAmount = C.amountMatcher(ui.q);
     const start = C.monthStart(ui.month), end = C.monthEnd(ui.month);
     return s.movements.filter(m => {
       if (!q && (m.date < start || m.date > end)) return false;
@@ -490,7 +490,7 @@
       if (ui.ftag && !m.tags.includes(ui.ftag)) return false;
       if (q) {
         const hay = C.placeKey([m.place, m.note, catLabel(m.categoryId, m.subId), accName(m.accountId), m.toAccountId ? accName(m.toAccountId) : '', m.friendId ? frName(m.friendId) : '', m.paidByFriendId ? frName(m.paidByFriendId) : '', ...m.splits.map(x => frName(x.friendId)), ...m.tags.map(t => (tagOf(t) || {}).name || ''), m.fxCurrency || ''].join(' '));
-        if (!hay.includes(q)) return false;
+        if (!hay.includes(q) && !(byAmount && [m.amount, C.myShare(m), m.fxAmount].some(byAmount))) return false;
       }
       return true;
     }).sort(byDateDesc);
@@ -509,7 +509,7 @@
     const accOpts = liveAccounts(ui.facc).map(a => `<option value="${esc(a.id)}" ${ui.facc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
     const catOpts = s.categories.map(c => `<option value="${esc(c.id)}" ${ui.fcat === c.id ? 'selected' : ''}>${esc((c.emoji ? c.emoji + ' ' : '') + c.name)}</option>`).join('');
     return `<div class="wrap"><div class="filters">
-        <label class="search">${ic('search')}<input id="q" class="in" type="search" placeholder="Pesquisar sítio, nota, categoria…" value="${esc(ui.q)}" data-inp="q" autocomplete="off" aria-label="Pesquisar"></label>
+        <label class="search">${ic('search')}<input id="q" class="in" type="search" placeholder="Pesquisar sítio, valor, nota…" value="${esc(ui.q)}" data-inp="q" autocomplete="off" aria-label="Pesquisar"></label>
         <div class="chips scroll">${types.map(([v, l]) => `<button class="chip" data-act="ftype" data-v="${v}" aria-pressed="${ui.ftype === v}">${l}</button>`).join('')}</div>
         <div class="selects"><select class="in" data-chg="facc" aria-label="Conta"><option value="">Todas as contas</option>${accOpts}</select>
         <select class="in" data-chg="fcat" aria-label="Categoria"><option value="">Todas as categorias</option>${catOpts}</select>
@@ -832,7 +832,7 @@
     el.className = 'sheet ' + (cls || '');
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
-    el.innerHTML = `<div class="sheet-h"><h3></h3><button class="icon-btn" data-act="close" aria-label="Fechar">${ic('x')}</button></div><div class="sheet-b"></div><div class="sheet-f" hidden></div>`;
+    el.innerHTML = `<div class="sheet-h"><h3></h3><button class="icon-btn" data-act="dismiss" aria-label="Fechar">${ic('x')}</button></div><div class="sheet-b"></div><div class="sheet-f" hidden></div>`;
     el.querySelector('h3').textContent = title;
     el.setAttribute('aria-label', title);
     $('#layer').append(bg, el);
@@ -853,10 +853,10 @@
         if (lastFocus && document.contains(lastFocus)) { try { lastFocus.focus({ preventScroll: true }); } catch (e) { /* sem foco */ } }
       },
     };
-    el._h = { close: () => api.close() };
+    el._h = { close: () => api.close(), dismiss: () => api.dismiss() };
     el._i = {};
     el._c = {};
-    // tocar fora (ou Esc) não deita fora o que já escreveste
+    // o X, tocar fora ou Esc não deitam fora o que já escreveste
     api.dirty = false;
     for (const ev of ['input', 'change']) el.addEventListener(ev, () => { api.dirty = true; });
     api.dismiss = async () => { if (!api.dirty || await ask({ title: 'Sair sem guardar?', html: 'O que escreveste aqui perde-se.', cancel: 'Continuar a editar', ok: 'Sair sem guardar', danger: true })) api.close(); };
@@ -1317,7 +1317,7 @@
       if (m.type === 'despesa' || m.type === 'reembolso') {
         for (const b of C.budgetAlerts(before, C.budgetStatus(S(), months[0]))) {
           const o = b.budget.period === 'anual' ? 'orçamento anual' : 'orçamento';
-          toast(b.level === 'limite' ? `⛔ ${catLabel(b.budget.categoryId, b.budget.subId)}: chegaste ao limite do ${o} (${money(b.spent)} de ${money(b.limit)}).` : `⚠️ ${catLabel(b.budget.categoryId, b.budget.subId)}: já vais em ${C.formatPct(b.pct)} do ${o}.`, { kind: 'warn' });
+          toast(b.level === 'limite' ? `⛔ ${catLabel(b.budget.categoryId, b.budget.subId)}: ${b.remaining < 0 ? 'excedeste o ' + o + ' em ' + money(-b.remaining) : 'chegaste ao limite do ' + o} (${money(b.spent)} de ${money(b.limit)}).` : `⚠️ ${catLabel(b.budget.categoryId, b.budget.subId)}: já vais em ${C.formatPct(b.pct)} do ${o}.`, { kind: 'warn' });
         }
       }
     };
@@ -1560,7 +1560,7 @@
         const v = sh.el.querySelector('#fr-name').value.trim();
         if (!v) return;
         St.commit([{ coll: 'friends', id, value: Object.assign({}, fr(id), { name: v, updatedAt: now() }) }]);
-        toast('Nome guardado.'); paint();
+        sh.dirty = false; toast('Nome guardado.'); paint();
       },
       'fr-del': async () => {
         if (!(await ask({ title: 'Apagar este amigo?', html: `<b>${esc(frName(id))}</b> não aparece em nenhum movimento.`, ok: 'Apagar', danger: true }))) return;
@@ -1591,7 +1591,7 @@
 
   // ---------------------------------------------------------------- seletores de categoria (painéis)
   function catSelect(name, kind, selected, allowEmpty) {
-    return `<select class="in" data-chg="${name}">${allowEmpty ? '<option value="">—</option>' : ''}${S().categories.filter(c => c.kind === kind).map(c => `<option value="${esc(c.id)}" ${selected === c.id ? 'selected' : ''}>${esc((c.emoji ? c.emoji + ' ' : '') + c.name)}</option>`).join('')}</select>`;
+    return `<select class="in" data-chg="${name}">${allowEmpty ? '<option value="">Escolher…</option>' : ''}${S().categories.filter(c => c.kind === kind).map(c => `<option value="${esc(c.id)}" ${selected === c.id ? 'selected' : ''}>${esc((c.emoji ? c.emoji + ' ' : '') + c.name)}</option>`).join('')}</select>`;
   }
   function subSelect(name, catId, selected, emptyLabel) {
     const c = cat(catId);
@@ -1695,8 +1695,8 @@
         const changes = [{ coll: 'subscriptions', id: d.id, value }];
         const inv = St.commit(changes);
         sh.close();
-        toast(ex ? 'Subscrição atualizada.' : 'Subscrição criada' + (value.nextDate ? ', primeira cobrança a ' + C.formatDate(value.nextDate) : '') + '.', { undo: inv });
-        automate(true);
+        const auto = automate(true, d.id);
+        toast(ex ? 'Subscrição atualizada.' : 'Subscrição criada' + (value.nextDate ? ', primeira cobrança a ' + C.formatDate(value.nextDate) : '') + '.', { undo: auto.concat(inv) });
       },
       's-del': async () => {
         if (!(await ask({ title: 'Apagar esta subscrição?', html: `<b>${esc(ex.name)}</b> deixa de ser lançada. As cobranças já lançadas ficam nos movimentos. Se só a cancelaste, podes mudar o estado para “Cancelada”.`, ok: 'Apagar', danger: true }))) return;
@@ -1713,7 +1713,7 @@
     const s = S();
     const ex = id ? s.recurring.find(x => x.id === id) : null;
     const d = ex ? Object.assign({}, ex, { amountStr: ex.amount != null ? C.moneyInput(ex.amount) : '', dayStr: ex.day ? String(ex.day) : '' }) : { id: C.uid('rec'), name: '', kind: 'despesa', amountStr: '', dayStr: '', accountId: C.defaultAccountFor(s, 'despesa', T(), { excludeMeal: true }), categoryId: null, subId: null, active: true, nextDate: null };
-    if (!d.categoryId || !cat(d.categoryId) || cat(d.categoryId).kind !== d.kind) { const f = s.categories.find(c => c.kind === d.kind); d.categoryId = f ? f.id : null; }
+    if (!cat(d.categoryId) || cat(d.categoryId).kind !== d.kind) d.categoryId = null;
     const sh = sheet(ex ? ex.name : 'Novo recorrente');
     const paint = () => {
       sh.body(`<div id="r-err" class="ferr" role="alert"></div>
@@ -1722,7 +1722,7 @@
         <div class="two-col"><label class="fld"><span>Valor</span><input class="in num" data-inp="r-amt" inputmode="decimal" autocomplete="off" value="${esc(d.amountStr)}" placeholder="Vazio se varia"></label>
         <label class="fld"><span>Dia do mês</span><input class="in num" data-inp="r-day" inputmode="numeric" maxlength="2" value="${esc(d.dayStr)}" placeholder="1–31"></label></div>
         <label class="fld"><span>Conta</span>${accSelect('r-acc', d.accountId)}</label>
-        <div class="two-col"><label class="fld"><span>Categoria</span>${catSelect('r-cat', d.kind, d.categoryId)}</label><label class="fld"><span>Subcategoria</span>${subSelect('r-sub', d.categoryId, d.subId)}</label></div>
+        <div class="two-col"><label class="fld"><span>Categoria</span>${catSelect('r-cat', d.kind, d.categoryId, !d.categoryId)}</label><label class="fld"><span>Subcategoria</span>${subSelect('r-sub', d.categoryId, d.subId)}</label></div>
         <button class="toggle" data-act="r-active" aria-pressed="${d.active}"><span class="sw"></span>Ativo</button>
         <p class="muted small">No dia indicado aparece um movimento por confirmar. Se o valor variar, deixa-o vazio e preenches ao confirmar. Se o dia calhar num mês mais curto, uso o último dia do mês.</p>`);
       sh.foot(`${ex ? `<button class="btn danger" data-act="r-del" aria-label="Apagar recorrente">${ic('trash')}</button>` : ''}<button class="btn pri" data-act="r-save">Guardar</button>`);
@@ -1730,7 +1730,7 @@
     sh.onInp({ 'r-name': el => { d.name = el.value; }, 'r-amt': el => { d.amountStr = el.value; }, 'r-day': el => { d.dayStr = el.value; } });
     sh.onChg({ 'r-acc': el => { d.accountId = el.value; }, 'r-cat': el => { d.categoryId = el.value; d.subId = null; paint(); }, 'r-sub': el => { d.subId = el.value || null; } });
     sh.on({
-      'r-kind': el => { d.kind = el.dataset.v; const f = S().categories.find(c => c.kind === d.kind); d.categoryId = f ? f.id : null; d.subId = null; paint(); },
+      'r-kind': el => { if (d.kind === el.dataset.v) return; d.kind = el.dataset.v; d.categoryId = null; d.subId = null; paint(); },
       'r-active': () => { d.active = !d.active; paint(); },
       'r-save': () => {
         const amount = d.amountStr.trim() === '' ? null : C.parseMoney(d.amountStr);
@@ -1752,8 +1752,8 @@
         }
         const inv = St.commit(changes);
         sh.close();
-        toast(value.nextDate ? 'Guardado, próximo a ' + C.formatDate(value.nextDate) + '.' : 'Guardado.', { undo: inv });
-        automate(true);
+        const auto = automate(true, d.id);
+        toast(value.nextDate ? 'Guardado, próximo a ' + C.formatDate(value.nextDate) + '.' : 'Guardado.', { undo: auto.concat(inv) });
       },
       'r-del': async () => {
         if (!(await ask({ title: 'Apagar este recorrente?', html: `<b>${esc(ex.name)}</b> deixa de aparecer por confirmar. Os movimentos já confirmados ficam.`, ok: 'Apagar', danger: true }))) return;
@@ -2325,7 +2325,7 @@
           <button class="btn danger" data-act="tg-del">${ic('trash')}Apagar etiqueta</button></section>`);
     };
     sh.on({
-      'tg-rename': () => { const v = sh.el.querySelector('#tg-name').value.trim(); if (!v) return; if (S().tags.some(t => t.id !== id && t.name.toLowerCase() === v.toLowerCase())) { toast('Já tens uma etiqueta com esse nome.', { kind: 'warn' }); return; } St.commit([{ coll: 'tags', id, value: Object.assign({}, tagOf(id), { name: v, updatedAt: now() }) }]); toast('Nome guardado.'); paint(); },
+      'tg-rename': () => { const v = sh.el.querySelector('#tg-name').value.trim(); if (!v) return; if (S().tags.some(t => t.id !== id && t.name.toLowerCase() === v.toLowerCase())) { toast('Já tens uma etiqueta com esse nome.', { kind: 'warn' }); return; } St.commit([{ coll: 'tags', id, value: Object.assign({}, tagOf(id), { name: v, updatedAt: now() }) }]); sh.dirty = false; toast('Nome guardado.'); paint(); },
       'tg-arch': () => { const t = tagOf(id); St.commit([{ coll: 'tags', id, value: Object.assign({}, t, { archived: !t.archived, updatedAt: now() }) }]); paint(); },
       'tg-del': async () => {
         const n = S().movements.filter(m => m.tags.includes(id)).length;
@@ -2879,18 +2879,23 @@
     seenDay = t;
     queueRender();
   }
-  function automate(force) {
-    if (!S() || !St.definitive) return;
+  const byHand = new Set(); // lançados por guardar uma subscrição ou recorrente: se anulares e guardares outra vez, voltam a ser lançados
+  /** Lança o que já venceu. Devolve como desfazer o que lançou da subscrição ou recorrente `id`, para o «Anular» de quem a guardou. */
+  function automate(force, id) {
+    if (!S() || !St.definitive) return [];
     const today = T();
-    if (!force && autoDay === today) return;
+    if (!force && autoDay === today) return [];
     autoDay = today;
-    const ch = C.generateDue(S(), today, now(), St.deletedIds);
-    if (!ch.length) return;
-    St.commit(ch);
+    const ch = C.generateDue(S(), today, now(), id ? new Set([...St.deletedIds].filter(x => !byHand.has(x))) : St.deletedIds);
+    if (!ch.length) return [];
+    const inv = St.commit(ch);
     const subs = ch.filter(c => c.coll === 'movements' && c.value && c.value.status === 'ok').length;
     const recs = ch.filter(c => c.coll === 'movements' && c.value && c.value.status === 'pendente').length;
     if (subs) toast(subs === 1 ? 'Lancei 1 cobrança de subscrição.' : `Lancei ${subs} cobranças de subscrições.`);
     if (recs) toast(recs === 1 ? 'Tens 1 movimento por confirmar.' : `Tens ${recs} movimentos por confirmar.`);
+    const own = inv.filter(c => c.id === id || (c.coll === 'movements' && /^[sr]_/.test(c.id) && c.id.slice(2).startsWith(id + '_')));
+    for (const c of own) if (c.coll === 'movements') byHand.add(c.id);
+    return own;
   }
 
   // ---------------------------------------------------------------- ações globais

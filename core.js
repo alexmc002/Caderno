@@ -79,6 +79,20 @@
     return neg ? -cents : cents;
   }
 
+  /**
+   * Pesquisa por montante: "42" encontra 42,00 a 42,99, "42,3" encontra 42,30 a 42,39 e "42,35" só 42,35.
+   * Devolve null se o texto não for um valor.
+   */
+  function amountMatcher(text) {
+    const s = String(text || '').replace(/[\s  ]/g, '').replace(/€|eur$/gi, '').replace(/^[-−+]/, '');
+    if (!/^\d/.test(s)) return null;
+    const lo = parseMoney(s);
+    if (lo == null) return null;
+    const dec = (s.match(/[.,](\d{0,2})$/) || ['', ''])[1].length;
+    const hi = lo + [99, 9, 0][dec];
+    return cents => cents != null && Math.abs(cents) >= lo && Math.abs(cents) <= hi;
+  }
+
   /** Formata cêntimos como "1.234,56 €" (sinal opcional). */
   function formatMoney(cents, opts) {
     if (cents == null || !Number.isFinite(cents)) return '—';
@@ -1297,7 +1311,7 @@
     accountSince, beforeStart, uncoveredRepayments, fixOldDebtChanges,
     ASSET_TYPES, ASSET_LABEL, ASSET_ONE, normPosition, normLot, positionStats, portfolio, investSeries, positionValueChanges, parseDecimal, solveLot,
     uid, slug, placeKey, clone, pad2,
-    parseMoney, formatMoney, moneyInput, formatCompact, formatPct,
+    parseMoney, amountMatcher, formatMoney, moneyInput, formatCompact, formatPct,
     todayISO, isISODate, addDays, daysBetween, monthKey, monthStart, monthEnd, addMonths, daysInMonth,
     formatDate, formatDateShort, formatMonth, monthName, monthShort, weekday, formatDayHeader,
     firstOccurrence, nextOccurrence, computeNextDate, generateDue, subscriptionTotals,
