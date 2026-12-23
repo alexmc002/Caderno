@@ -110,15 +110,15 @@
   const navOf = v => (NAV.includes(v) ? v : v === 'contas' || v === 'gastos' ? 'inicio' : 'mais');
   // Endereços das secções que se juntaram: quem os tinha guardado continua a chegar lá.
   const OLD = { resumo: ['gastos'], orcamentos: ['planear', 'orcamentos'], subscricoes: ['planear', 'fixas'], recorrentes: ['planear', 'fixas'] };
-  const ui = { invBy: 'tipo', view: 'inicio', month: C.monthKey(C.todayISO()), year: C.todayISO().slice(0, 4), period: 'mes', accId: null, q: '', ftype: 'todos', facc: '', fcat: '', ftag: '', fmonth: '', shown: 0, open: {}, catTab: 'despesa', sel: 14, part: 'previsao', fix: '', what: '', gAcc: '', calDay: 0 };
+  const ui = { invBy: 'tipo', view: 'inicio', month: C.monthKey(C.todayISO()), year: C.todayISO().slice(0, 4), period: 'mes', accId: null, q: '', ftype: 'todos', facc: '', fcat: '', ftag: '', fmonth: '', shown: 0, open: {}, catTab: 'despesa', part: 'previsao', fix: '', what: '', gAcc: '', calDay: 0 };
 
   function readHash() {
     const h = (location.hash || '').replace('#', '');
     if (OLD[h]) { if (OLD[h][1]) ui.part = OLD[h][1]; history.replaceState(null, '', '#' + OLD[h][0]); return OLD[h][0]; }
     return VIEWS[h] ? h : 'inicio';
   }
-  /** Ao mudar de secção, tudo volta ao ponto de partida: o dia de hoje na linha do saldo e as listas curtas. */
-  function fresh(v) { if (v !== 'contas') ui.accId = null; ui.sel = 14; ui.shown = 0; }
+  /** Ao mudar de secção, tudo volta ao ponto de partida: sem conta aberta e com as listas curtas. */
+  function fresh(v) { if (v !== 'contas') ui.accId = null; ui.shown = 0; }
   function go(v) {
     if (!VIEWS[v]) v = 'inicio';
     fresh(v);
@@ -376,68 +376,24 @@
       ${b.limit == null ? '' : `<span class="bar ${b.level}"><i style="width:${hidden ? 0 : pctW.toFixed(1)}%"></i></span>`}
       <span class="meta">${b.level === 'aviso' ? '<b>Atenção:</b> ' : ''}${esc(money(b.spent))}${b.limit != null ? ' de ' + esc(money(b.limit)) + (yr ? ' por ano' : '') + ' (' + C.formatPct(b.pct) + ')' : ''}</span></span></button>`;
   }
-  // ---------------------------------------------------------------- a linha do saldo: 14 dias para trás, 14 para a frente
-  const BACK = 14, AHEAD = 14;
+  // ---------------------------------------------------------------- saldo e o que está marcado para os próximos dias
+  const AHEAD = 14;
+  const forecast = a => C.balanceLine(S(), a.id, T(), 0, AHEAD);
   const dayMonth = iso => +iso.slice(8) + ' ' + C.monthShort(iso.slice(0, 7));
   const longDay = iso => +iso.slice(8) + ' de ' + C.monthName(iso.slice(0, 7));
   const dayName = iso => { const n = C.daysBetween(T(), iso); return n === 0 ? 'Hoje' : n === -1 ? 'Ontem' : n === 1 ? 'Amanhã' : C.formatDayHeader(iso) + (iso.slice(0, 4) !== T().slice(0, 4) ? ' de ' + iso.slice(0, 4) : ''); };
-  let line = null;           // a linha que está à vista (ver balBlock)
-  /** A conta da linha do saldo: a que tens aberta ou, senão, a principal. */
+  /** A conta do saldo que está à vista: a que tens aberta ou, senão, a principal. */
   const balAccount = () => (ui.view === 'contas' && acc(ui.accId)) || C.mainAccount(S());
   const planTitle = (x, id) => (x.m.type === 'transferencia' ? x.m.place || (id === x.m.toAccountId ? 'De ' + accName(x.m.accountId) : 'Para ' + accName(x.m.toAccountId)) : movInfo(x.m, id).title);
-  function balText() {
-    const i = ui.sel, d = line.days[i], low = line.days[line.low], today = i === line.today, a = acc(line.id);
-    const end = longDay(line.days[line.days.length - 1].date);
-    const head = today ? 'Hoje tens' : (i < line.today ? 'Tinhas' : 'Vais ter') + ', ' + C.formatDayHeader(d.date).toLowerCase();
-    let under;
-    if (today && line.low === line.today) under = `<p class="muted">Com o que está marcado, não desces daqui até ${esc(end)}.</p>`;
-    else if (today) {
-      const inc = line.next.find(x => x.date > low.date && C.deltaIn(x.m, a.id) > 0);
-      under = `<button class="link${low.balance < 0 ? ' neg' : ''}" data-act="bal-day" data-v="${line.low}">${low.balance < 0 ? 'Ficas a' : 'Desces até'} ${esc(money(low.balance))} no dia ${+low.date.slice(8)}${inc ? ', antes de entrar ' + esc(money(C.deltaIn(inc.m, a.id))) : ''}.</button>`;
-    } else {
-      const list = i > line.today
-        ? line.next.filter(x => x.date === d.date).map(x => [planTitle(x, a.id), x.m.amount == null ? null : C.deltaIn(x.m, a.id)])
-        : S().movements.filter(m => m.date === d.date && C.deltaIn(m, a.id)).map(m => [movInfo(m, a.id).title, C.deltaIn(m, a.id)]);
-      const txt = list.slice(0, 3).map(([t, v]) => t + ' ' + (v == null ? 'por definir' : money(v, { sign: true }))).join(', ') + (list.length > 3 ? ' e mais ' + (list.length - 3) : '');
-      under = `<span>${esc(txt || (i < line.today ? 'Dia sem movimentos.' : 'Nada marcado neste dia.'))}</span><button class="link" data-act="bal-day" data-v="${line.today}">Voltar a hoje</button>`;
-    }
-    const v = money(d.balance);
-    return `<p class="muted">${esc(head)}</p><p class="bal-v num${v.length > 11 ? ' long' : ''}${d.balance < 0 ? ' neg' : ''}">${esc(v)}</p><div class="bal-u">${under}</div>`;
-  }
-  const balY = v => (hidden ? 62 : +(118 - ((v - line.bot) / (line.top - line.bot)) * 108).toFixed(1));
-  /** Saldo, linha e os dois botões. No computador fica sempre à esquerda; no telemóvel só no Início e dentro de uma conta. */
+  /** Saldo e os dois botões. No computador fica sempre à esquerda; no telemóvel só no Início e dentro de uma conta. */
   function balBlock(a, cls) {
-    const s = S(), t = T();
-    line = Object.assign(C.balanceLine(s, a.id, t, BACK, AHEAD), { id: a.id });
-    const vals = line.days.map(d => d.balance), n = vals.length;
-    line.top = Math.max(1, ...vals); line.bot = Math.min(0, ...vals);
-    const steps = (from, to) => vals.slice(from, to).map((v, i) => `H${(from + i) * 10}V${balY(v)}H${(from + i + 1) * 10}`).join('');
-    const past = `M0 ${balY(vals[0])}${steps(0, line.today + 1)}`;
-    const main = !(ui.view === 'contas' && ui.accId);
-    const month = C.monthTotals(s, C.monthKey(t)).spent;
+    const s = S(), b = C.balances(s, T())[a.id], v = money(b);
+    const btn = (view, t, txt) => `<button class="btn" data-act="go" data-v="${view}" ${ui.view === view ? 'aria-current="page"' : ''}>${t}<small class="num">${esc(txt)}</small></button>`;
     return `<section class="bal ${cls}" aria-label="Saldo: ${esc(a.name)}">
       <h2 class="bal-n">${esc(a.name)}</h2>
-      <div class="bal-t" aria-live="polite">${balText()}</div>
-      <div class="bal-c"><svg viewBox="0 0 ${n * 10} 124" preserveAspectRatio="none" aria-hidden="true"><rect class="sel" x="${ui.sel * 10}" y="0" width="10" height="124"/><path class="area" d="M0 124V${balY(vals[0])}${steps(0, line.today + 1)}V124Z"/><path class="past" d="${past}"/><path class="next" d="M${(line.today + 1) * 10} ${balY(vals[line.today])}${steps(line.today + 1, n)}"/><path class="base" d="M0 123.5H${n * 10}"/></svg>
-        <i class="bal-dot" style="left:${((ui.sel + .5) / n) * 100}%;top:${balY(vals[ui.sel])}px"></i>
-        <input type="range" min="0" max="${n - 1}" step="1" value="${ui.sel}" data-inp="bal" aria-label="Ver o saldo noutro dia" aria-valuetext="${esc(longDay(line.days[ui.sel].date) + ', ' + money(vals[ui.sel]))}"></div>
-      <div class="bal-x" aria-hidden="true"><span>${esc(dayMonth(line.days[0].date))}</span><b>hoje</b><span>${esc(dayMonth(line.days[n - 1].date))}</span></div>
-      ${main ? `<div class="bal-b"><button class="btn" data-act="go" data-v="contas" ${ui.view === 'contas' ? 'aria-current="page"' : ''}>Contas<small class="num">${esc(money(C.balanceSummary(s, t).total))} no total</small></button><button class="btn" data-act="go" data-v="gastos" ${ui.view === 'gastos' ? 'aria-current="page"' : ''}>Gastos<small class="num">${esc(money(month))} este mês</small></button></div>` : ''}
+      <p class="bal-v num${v.length > 11 ? ' long' : ''}${b < 0 ? ' neg' : ''}">${esc(v)}</p>
+      ${ui.view === 'contas' && ui.accId ? '' : `<div class="bal-b">${btn('contas', 'Contas', money(C.balanceSummary(s, T()).total) + ' no total')}${btn('gastos', 'Gastos', money(C.monthTotals(s, C.monthKey(T())).spent) + ' este mês')}</div>`}
     </section>`;
-  }
-  /** Muda o dia escolhido sem redesenhar o cursor que estás a arrastar. */
-  function balMove(i) {
-    ui.sel = Math.max(0, Math.min(line.days.length - 1, i));
-    const d = line.days[ui.sel];
-    for (const el of $$('.bal')) {
-      $('.bal-t', el).innerHTML = balText();
-      $('.sel', el).setAttribute('x', ui.sel * 10);
-      const dot = $('.bal-dot', el), r = $('input', el);
-      dot.style.left = ((ui.sel + .5) / line.days.length) * 100 + '%';
-      dot.style.top = balY(d.balance) + 'px';
-      r.value = ui.sel;
-      r.setAttribute('aria-valuetext', longDay(d.date) + ', ' + money(d.balance));
-    }
   }
   const PER = p => (p ? C.PERIOD_LABEL[p] : '');
   /** Uma linha do que está marcado. `after` é o saldo depois dela, na Previsão. */
@@ -454,13 +410,15 @@
     const s = S(), a = C.mainAccount(s);
     if (!a) return `<div class="wrap">${empty('Ainda não tens contas.', `<button class="btn pri" data-act="new-acc">${ic('plus')}Nova conta</button>`)}</div>`;
     const todo = syncNotice() + backupNotice() + welcomeNotice() + recurringNotice();
-    const bal = balBlock(a, 'phone');
-    const next = line.next.filter(x => x.date > T()).slice(0, 3);
+    const next = forecast(a).next.filter(x => x.date > T()).slice(0, 3);
+    // os orçamentos com menos folga, do mais apertado para o menos
+    const tight = C.budgetStatus(s, C.monthKey(T())).filter(b => b.limit != null).sort((x, y) => y.pct - x.pct).slice(0, 3);
     const recent = s.movements.filter(m => m.status === 'ok' && m.date <= T() && (m.accountId === a.id || m.toAccountId === a.id)).sort(byDateDesc).slice(0, 5);
-    return `<div class="wrap">${bal}
+    return `<div class="wrap">${balBlock(a, 'phone')}
       ${todo ? `<section class="sec todo"><h2>Para tratar</h2>${todo}</section>` : ''}
       ${pendingNotice()}
-      <section class="sec"><h2>A seguir <button class="link" data-act="plan" data-v="previsao">Ver tudo</button></h2>${next.length ? `<div class="rows">${next.map(x => planRow(x, a.id)).join('')}</div>` : `<p class="muted">Nada marcado nesta conta até ${esc(longDay(line.days[line.days.length - 1].date))}. Junta as subscrições e contas fixas em Planear.</p>`}</section>
+      <section class="sec"><h2>A seguir <button class="link" data-act="plan" data-v="previsao">Ver tudo</button></h2>${next.length ? `<div class="rows">${next.map(x => planRow(x, a.id)).join('')}</div>` : `<p class="muted">Nada marcado nesta conta até ${esc(longDay(C.addDays(T(), AHEAD)))}. Junta as subscrições e contas fixas em Planear.</p>`}</section>
+      ${tight.length ? `<section class="sec"><h2>Orçamentos <button class="link" data-act="plan" data-v="orcamentos">Ver tudo</button></h2>${tight.map(budgetRow).join('')}</section>` : ''}
       <section class="sec"><h2>Últimos movimentos ${recent.length ? `<button class="link" data-act="acc-movs" data-id="${esc(a.id)}">Ver tudo</button>` : ''}</h2>
         ${recent.length ? `<div class="rows">${recent.map(m => movRow(m, a.id, true)).join('')}</div>` : empty('Ainda não registaste nada nesta conta.', `<button class="btn pri" data-act="new">${ic('plus')}Registar movimento</button>`)}</section></div>`;
   }
@@ -739,7 +697,7 @@
     return `<div class="wrap narrow"><div class="chips seg wide" role="group" aria-label="Parte">${Object.keys(parts).map(k => chip('plan', k, parts[k][0], ui.part === k)).join('')}</div>${parts[ui.part][1]()}</div>`;
   }
   function whatIf() {
-    const v = C.parseMoney(ui.what), low = line.days[line.low], left = low.balance - (v || 0);
+    const line = forecast(C.mainAccount(S())), v = C.parseMoney(ui.what), low = line.days[line.low], left = low.balance - (v || 0);
     const when = line.low === line.today ? 'hoje' : 'no dia ' + longDay(low.date);
     if (!ui.what.trim()) return 'Escreve um valor e vê com quanto ficas no dia mais apertado.';
     if (v == null || v < 0) return 'Escreve só o valor, por exemplo 80 ou 12,50.';
@@ -748,11 +706,11 @@
   function partPrevisao() {
     const a = C.mainAccount(S());
     if (!a) return empty('Cria primeiro uma conta.');
-    line = Object.assign(C.balanceLine(S(), a.id, T(), BACK, AHEAD), { id: a.id });
+    const line = forecast(a);
     let bal = line.days[line.today].balance;
     const list = line.next.map(x => planRow(x, a.id, bal += C.deltaIn(x.m, a.id)));
     return `<section class="what"><label class="h2" for="ese">E se eu gastar hoje…</label><span class="what-f"><input id="ese" class="in num" data-inp="what" inputmode="decimal" autocomplete="off" value="${esc(ui.what)}" placeholder="0,00"><b>€</b></span><p id="ese-r" aria-live="polite">${whatIf()}</p></section>
-      <section class="sec"><h2>Marcado até ${esc(longDay(line.days[line.days.length - 1].date))}</h2><p class="muted">${esc(a.name)}, com o saldo depois de cada um.</p>${list.length ? `<div class="rows">${list.join('')}</div>` : empty('Nada marcado nesta conta.', `<button class="btn" data-act="plan" data-v="fixas">Ver fixas</button>`)}</section>`;
+      <section class="sec"><h2>Marcado até ${esc(longDay(C.addDays(T(), AHEAD)))}</h2><p class="muted">${esc(a.name)}, com o saldo depois de cada um.</p>${list.length ? `<div class="rows">${list.join('')}</div>` : empty('Nada marcado nesta conta.', `<button class="btn" data-act="plan" data-v="fixas">Ver fixas</button>`)}</section>`;
   }
   const FIX_KIND = { sub: 'Subscrição', despesa: 'Conta fixa', receita: 'Receita fixa', transferencia: 'Transferência' };
   /** Subscrições e recorrentes numa lista só. */
@@ -2975,7 +2933,6 @@
     'edit-mov': el => openMov({ id: el.dataset.id }),
     'skip-pend': el => skipPending(el.dataset.id),
     'ok-pend': el => confirmPending(el.dataset.id),
-    'bal-day': el => { balMove(+el.dataset.v); const x = $$('.bal input').find(i => i.offsetParent); if (x) x.focus({ preventScroll: true }); },
     plan: el => { ui.part = el.dataset.v; if (ui.view === 'planear') render(false); else go('planear'); },
     fix: el => { ui.fix = el.dataset.v; renderMain(false); },
     'cal-day': el => { ui.calDay = +el.dataset.v; renderMain(false); const b = $(`.cal [data-v="${el.dataset.v}"]`); if (b) b.focus({ preventScroll: true }); },
@@ -3024,7 +2981,7 @@
     },
     'sync-info': () => syncSheet(),
     rk: el => { const k = el.dataset.id; ui.open[k] = !ui.open[k]; renderMain(false); },
-    'open-acc': el => { closeAll(); ui.sel = 14; ui.shown = 0; ui.accId = el.dataset.id; if (ui.view !== 'contas') go('contas'); else render(true); },
+    'open-acc': el => { closeAll(); ui.shown = 0; ui.accId = el.dataset.id; if (ui.view !== 'contas') go('contas'); else render(true); },
     'back-acc': () => { fresh(''); render(true); },
     'edit-acc': el => openAccount(el.dataset.id),
     'new-acc': () => openAccount(null),
@@ -3058,7 +3015,6 @@
     'apagar-conta': () => passwordSheet({ title: 'Apagar conta?', html: '<p><b>Apaga a conta e todos os teus dados, sem volta atrás.</b> Se quiseres guardar alguma coisa, exporta primeiro uma cópia.</p>', ok: 'Apagar tudo', danger: true, run: p => Nuvem.apagarConta(p) }),
   };
   const INP = {
-    bal: el => balMove(+el.value),
     what: el => { ui.what = el.value; $('#ese-r').innerHTML = whatIf(); },
     q: el => { ui.q = el.value; ui.shown = 0; const box = $('#mlist'); if (box) box.innerHTML = movListHTML(); },
   };
@@ -3080,15 +3036,6 @@
     if (!S() && act !== 'close') return;
     try { const r = h(el, e); if (r && r.catch) r.catch(err => { console.error(err); toast(err.message || 'Algo correu mal.', { kind: 'warn' }); }); } catch (err) { console.error(err); toast(err.message || 'Algo correu mal.', { kind: 'warn' }); }
   });
-  // A linha do saldo: tocar ou arrastar em qualquer ponto escolhe o dia. No iPhone, um cursor nativo só anda se lhe acertares na pega.
-  const balPoint = e => {
-    const c = e.target.closest && e.target.closest('.bal-c');
-    if (!c || (e.type === 'pointermove' && !e.buttons)) return;
-    const b = c.getBoundingClientRect();
-    balMove(Math.floor(((e.clientX - b.left) / b.width) * line.days.length));
-  };
-  document.addEventListener('pointerdown', e => { const c = e.target.closest('.bal-c'); if (c) c.setPointerCapture(e.pointerId); balPoint(e); });
-  document.addEventListener('pointermove', balPoint);
   document.addEventListener('input', e => {
     const el = e.target.closest('[data-inp]');
     if (!el) return;

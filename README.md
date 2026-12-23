@@ -6,7 +6,7 @@ App de finanças pessoais em português: despesas, receitas, contas, orçamentos
 
 ## O que faz
 
-- **Saldo da conta principal:** abre nele, com uma linha dos últimos 14 dias e dos próximos 14, já com o que está marcado.
+- **Saldo da conta principal:** abre nele, com o que está por confirmar, o que vem a seguir e os orçamentos com menos folga.
 - **Registo por escrito:** escreves «ontem 34 mercearia» e a app preenche valor, dia, conta e categoria.
 - **Contas e transferências:** saldos por conta, incluindo cartão refeição e dinheiro.
 - **Gastos:** por conta, categoria e sítio, por mês ou por ano, com um calendário em que cada dia enche conforme o que gastaste.

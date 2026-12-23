@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: o do Caderno, a preto e branco · redesign: full
- * nav: five-place bar on the phone, balance pane on desktop · signature: a linha do saldo, que continua para a frente com o que está marcado · states: loading, empty, error, full
+ * nav: five-place bar on the phone, balance pane on desktop · signature: o saldo em grande e, logo abaixo, o que já está marcado · states: loading, empty, error, full
  * axes: light/grotesk-sans/monochrome · posture: restrained · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4 · weakest: E, todos os ecrãs partilham uma linha e um botão */
 /* Hallmark · answered F6 · Schibsted's tabular comma leaves a hole in 1.650,00; column amounts use Instrument Sans tabular */
@@ -14,7 +14,7 @@
 @font-face{font-family:"Schibsted Grotesk";font-weight:700;font-display:swap;src:url(letras/schibsted-grotesk-latin-ext-700-normal.woff2) format("woff2");unicode-range:U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0}
 @font-face{font-family:"Schibsted Grotesk";font-weight:700;font-display:swap;src:url(letras/schibsted-grotesk-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 /* Caderno de Despesas, a preto e branco.
-   IDEIA: abre no saldo da conta principal, com uma linha de 14 dias para trás e 14 para a frente.
+   IDEIA: abre no saldo da conta principal, com o que está por confirmar e o que vem a seguir.
    CORES: preto sobre branco (e ao contrário no escuro). Só há cor quando quer dizer alguma coisa: verde para o que entra, vermelho para avisos, e a de cada assunto no seu ícone.
    LETRA: Schibsted Grotesk nos títulos e valores, Instrument Sans no texto. */
 :root{
@@ -132,28 +132,10 @@ svg{display:block}
 .s-bad i{background:var(--color-error)}
 .sync-big{display:flex;align-items:center;gap:var(--space-sm);font-size:var(--text-lg);margin-bottom:var(--space-xs)}
 
-/* saldo: a linha é um cursor de 29 dias; o dia escolhido fica marcado e o texto por cima muda com ele */
+/* saldo da conta */
 .bal-n{display:none;font-size:var(--text-md);letter-spacing:0}
-.bal-t{min-height:150px}
-.bal-v{font:700 var(--text-total)/1.08 var(--font-display);letter-spacing:-.04em;white-space:nowrap}
+.bal-v{font:700 var(--text-total)/1.15 var(--font-display);letter-spacing:-.04em;white-space:nowrap}
 .bal-v.long{font-size:var(--text-3xl)}
-.bal-u{display:flex;align-items:center;justify-content:space-between;gap:var(--space-sm);min-height:var(--control);margin-top:var(--space-2xs);line-height:1.35}
-.bal-u .link{flex:0 1 auto;text-align:left}
-.bal-u span+.link{flex:none}
-.bal-u .link.neg{color:var(--color-error)}
-.bal-c{position:relative;cursor:ew-resize;touch-action:pan-y;height:124px;margin-top:var(--space-2xs)}
-.bal-c svg{width:100%;height:100%;fill:none}
-.bal-c path{vector-effect:non-scaling-stroke}
-.bal-c .sel{fill:var(--color-paper-3)}
-.bal-c .area{fill:var(--color-accent-soft)}
-.bal-c .past{stroke:var(--color-ink);stroke-width:2.5}
-.bal-c .next{stroke:var(--color-ink);stroke-width:2;stroke-dasharray:5 4}
-.bal-c .base{stroke:var(--color-field);stroke-width:1}
-.bal-dot{position:absolute;width:16px;height:16px;margin:calc(var(--space-xs)*-1) 0 0 calc(var(--space-xs)*-1);border-radius:50%;background:var(--color-ink);border:2px solid var(--color-paper)}
-.bal-c input{-webkit-appearance:none;appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
-.bal-c:has(input:focus-visible){outline:2px solid var(--color-focus);outline-offset:4px;border-radius:var(--space-2xs)}
-.bal-x{display:flex;justify-content:space-between;margin-top:var(--space-2xs);font-size:var(--text-sm);color:var(--color-muted)}
-.bal-x b{color:var(--color-ink)}
 .bal-b{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-xs);margin-top:var(--space-md)}
 .bal-b .btn{flex-direction:column;align-items:flex-start;gap:0;min-height:66px;padding:var(--space-xs) var(--space-md);line-height:1.35;white-space:normal;text-align:left}
 .bal-b small{font-size:var(--text-sm);font-weight:400;color:var(--color-muted)}
@@ -531,7 +513,6 @@ th:first-child,td:first-child{padding-left:0}
   .app{display:grid;grid-template-columns:min(var(--pane),40vw) minmax(0,1fr);grid-template-rows:auto 1fr}
   .side{display:block;grid-row:1/span 2;position:sticky;inset-block-start:0;height:100dvh;padding:var(--space-lg) var(--space-xl) calc(var(--bar) + var(--space-xl));border-right:1px solid var(--color-rule);overflow-y:auto}
   .side .bal-n{display:block}
-  .side .bal-t{margin-top:var(--space-xs)}
   .top{grid-column:2;min-height:80px;padding:var(--space-md) var(--gutter)}
   .tb-title{font-size:var(--text-2xl)}
   .wrap{margin:0}
@@ -549,7 +530,7 @@ th:first-child,td:first-child{padding-left:0}
   .grid2{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0 var(--space-xl)}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-@media (forced-colors:active){.cal-d::before,.rank .bar i,.bal-c path,.bal-dot,.fig .s1,.fig .s2,.fig path.ln,.fig circle.dot{forced-color-adjust:none}}
+@media (forced-colors:active){.cal-d::before,.rank .bar i,.fig .s1,.fig .s2,.fig path.ln,.fig circle.dot{forced-color-adjust:none}}
 
 /* entrar, privacidade */
 .gated>.app,.gated>#layer{display:none}
