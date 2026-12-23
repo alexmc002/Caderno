@@ -394,7 +394,7 @@
       <h2 class="bal-n">${esc(a.name)}</h2>
       <p class="bal-v num${v.length > 11 ? ' long' : ''}${b < 0 ? ' neg' : ''}">${esc(v)}</p>
       ${ui.view === 'contas' && ui.accId ? '' : `<div class="bal-b">${btn('contas', 'Contas', money(sum.total) + ' no total')}${btn('gastos', 'Gastos', money(C.monthTotals(s, C.monthKey(T())).spent) + ' este mês')}</div>
-      <p class="bal-d"><span>Disponível<small class="num">${esc(money(sum.dia))}</small></span><span class="num${diff > 0 ? ' pos' : ''}">${diff ? esc(money(diff, { sign: true })) : 'Sem mudança'}<small>desde ontem</small></span></p>`}
+      <p class="bal-d"><span>Disponível<small>desde ontem</small></span><span class="num">${esc(money(sum.dia))}<small class="${diff > 0 ? 'pos' : ''}">${diff ? esc(money(diff, { sign: true })) : 'sem mudança'}</small></span></p>`}
     </section>`;
   }
   const PER = p => (p ? C.PERIOD_LABEL[p] : '');
