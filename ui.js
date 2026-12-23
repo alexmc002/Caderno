@@ -3118,7 +3118,7 @@
     const mark = () => { [...box.children].forEach((b, i) => b.setAttribute('aria-selected', i === at)); if (list.length) { inp.setAttribute('aria-activedescendant', 'cmd-' + at); box.children[at].scrollIntoView({ block: 'nearest' }); } else inp.removeAttribute('aria-activedescendant'); };
     const paint = () => {
       const q = C.placeKey(inp.value), hit = movMatcher(inp.value);
-      list = q ? all.filter(x => C.placeKey(x.t).includes(q)).concat(s.movements.filter(hit).sort(byDateDesc).slice(0, 6).map(m => { const i = movInfo(m); return { t: i.title, ico: ic('list'), act: 'edit-mov', data: { id: m.id }, sub: dayName(m.date), v: i.amount }; })) : all.slice(0, 14);
+      list = q ? all.filter(x => C.placeKey(x.t).includes(q)).concat(S().movements.filter(hit).sort(byDateDesc).slice(0, 6).map(m => { const i = movInfo(m); return { t: i.title, ico: ic('list'), act: 'edit-mov', data: { id: m.id }, sub: dayName(m.date), v: i.amount }; })) : all.slice(0, 14);
       at = 0;
       box.innerHTML = list.map((x, i) => `<button class="cmd-i" id="cmd-${i}" role="option" tabindex="-1" data-act="cmd-run" data-i="${i}">${x.ico}<span class="t">${esc(x.t)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}${x.v ? `<span class="num">${esc(x.v)}</span>` : ''}${x.key ? `<kbd>${x.key}</kbd>` : ''}</button>`).join('') || '<p class="muted">Nada corresponde. Procura outro nome ou valor.</p>';
       mark();
