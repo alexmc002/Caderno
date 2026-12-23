@@ -113,27 +113,87 @@
   const OLD = { resumo: ['gastos'], orcamentos: ['planear', 'orcamentos'], subscricoes: ['planear', 'fixas'], recorrentes: ['planear', 'fixas'] };
   const ui = { invBy: 'tipo', view: 'inicio', month: C.monthKey(C.todayISO()), year: C.todayISO().slice(0, 4), period: 'mes', accId: null, q: '', ftype: 'todos', facc: '', fcat: '', ftag: '', fmonth: '', shown: 0, open: {}, catTab: 'despesa', part: 'previsao', fix: '', what: '', gAcc: '', calDay: 0 };
 
+  /** O que está a seguir ao # num endereço: a secção e, em Contas, a conta aberta («contas/id»). */
+  const hashOf = url => new URL(url).hash.slice(1) || 'inicio';
   function readHash() {
-    const h = (location.hash || '').replace('#', '');
-    if (OLD[h]) { if (OLD[h][1]) ui.part = OLD[h][1]; history.replaceState(null, '', '#' + OLD[h][0]); return OLD[h][0]; }
+    const h = hashOf(location.href).split('/')[0];
+    if (OLD[h]) { if (OLD[h][1]) ui.part = OLD[h][1]; history.replaceState(history.state, '', '#' + OLD[h][0]); return OLD[h][0]; }
     return VIEWS[h] ? h : 'inicio';
   }
-  /** Ao mudar de secção, tudo volta ao ponto de partida: sem conta aberta e com as listas curtas. */
-  function fresh(v) { if (v !== 'contas') ui.accId = null; ui.shown = 0; }
-  function go(v) {
+  function hashAcc() {
+    const id = hashOf(location.href).split('/')[1];
+    try { return id ? decodeURIComponent(id) : null; } catch (e) { return null; }
+  }
+  function go(v, id) {
     if (!VIEWS[v]) v = 'inicio';
-    fresh(v);
-    if (readHash() !== v) { location.hash = v; return; }
-    ui.view = v;
+    const h = id ? v + '/' + encodeURIComponent(id) : v;
+    if (hashOf(location.href) !== h) { move(h); return; }
+    arrive();
     render(true);
   }
-  window.addEventListener('hashchange', () => {
-    const v = readHash();
-    fresh(v);
-    ui.view = v;
-    closeAll();
-    render(true);
+  /** Ao mudar de secção as listas voltam a ficar curtas. */
+  function arrive() { ui.view = readHash(); ui.accId = ui.view === 'contas' ? hashAcc() : null; ui.shown = 0; }
+
+  /* O gesto de voltar. Com um painel aberto há uma entrada a mais no histórico (held): voltar fecha o painel,
+     em vez de sair do ecrã e deitar fora o que escreveste. Cada entrada sabe de onde veio (from). */
+  const back = { held: false, leaving: false, next: null, native: false };
+  const places = new Map();   // onde ia a lista de cada ecrã, para o reencontrares ao voltar
+  history.scrollRestoration = 'manual';
+  if (!history.state || history.state.sheet) history.replaceState({ from: null }, '');
+  function hold() {
+    if (back.held || back.leaving) return;
+    try { history.pushState({ sheet: true }, ''); back.held = true; } catch (e) { /* o navegador limita quantas entradas se criam: o painel abre na mesma */ }
+  }
+  /** Fechado o último painel, tira a entrada a mais. Espera um instante: muitas vezes abre-se logo outro, ou muda-se de ecrã. */
+  function release() {
+    setTimeout(() => {
+      if (stack.length || !back.held) return;
+      back.held = false; back.leaving = true;
+      history.back();
+    }, 0);
+  }
+  function move(h) {
+    if (back.leaving) { back.next = h; return; }
+    if (back.held) { back.held = false; location.replace('#' + h); } else location.hash = h;
+  }
+  window.addEventListener('popstate', e => {
+    back.native = !!e.hasUAVisualTransition;
+    if (back.leaving) {
+      const h = back.next;
+      back.leaving = false; back.next = null;
+      if (h) move(h); else if (stack.length) hold();
+      return;
+    }
+    if (!back.held || !stack.length || (e.state && e.state.sheet)) return;
+    back.held = false;
+    const top = stack[stack.length - 1];
+    if (top.dirty || stack.length > 1) hold();
+    top.dismiss();
   });
+  /** Profundidade de um ecrã: secção da barra, secção dentro dela, conta aberta. */
+  const depth = h => { const [v, id] = h.split('/'); return id ? 2 : navOf(v) === v ? 0 : 1; };
+  window.addEventListener('hashchange', e => {
+    const from = hashOf(e.oldURL), to = hashOf(e.newURL), fresh = !history.state;
+    places.set(from, { y: window.scrollY, shown: ui.shown });
+    if (fresh) history.replaceState({ from }, '');
+    closeAll();
+    arrive();
+    const at = !fresh && places.get(to);
+    if (at) ui.shown = at.shown;
+    render(true);
+    if (at) window.scrollTo(0, at.y);
+    if (!back.native && !calm.matches) enter(Math.sign(depth(to) - depth(from)));   // native: o navegador já animou o gesto
+    back.native = false;
+  });
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const EASE = 'cubic-bezier(.16,1,.3,1)';
+  /** O ecrã novo entra do lado para onde se anda (1 para dentro, -1 para fora, 0 ao lado). Só o conteúdo se mexe.
+      Não usa startViewTransition: enquanto dura, o navegador ignora os toques. */
+  function enter(dir) {
+    const main = $('#main');
+    main.getAnimations().forEach(a => a.cancel());
+    main.animate({ opacity: [0, 1], translate: [dir * 28 + 'px 0', '0 0'] }, { duration: 220, easing: EASE });
+  }
 
   // ---------------------------------------------------------------- desenho geral
   let observers = [];
@@ -145,16 +205,16 @@
     if (th === 'claro' || th === 'escuro') document.documentElement.dataset.mode = th;
     else delete document.documentElement.dataset.mode;
   }
+  const BOOT = { top: $('#top').innerHTML, main: $('#main').innerHTML };   // o esqueleto que vem no index.html
   function render(nav) {
+    $('#side').innerHTML = sideHTML();
+    $('#bottom').innerHTML = bottomHTML();
     if (!S()) {
-      $('#main').innerHTML = `<div class="boot"><p>A abrir o caderno…</p></div>`;
+      for (const k in BOOT) if ($('#' + k).innerHTML !== BOOT[k]) $('#' + k).innerHTML = BOOT[k];
       return;
     }
     applyTheme();
-    $('#side').innerHTML = sideHTML();
-    const top = $('#top');
-    top.innerHTML = topHTML();
-    $('#bottom').innerHTML = bottomHTML();
+    $('#top').innerHTML = topHTML();
     renderMain(nav);
   }
   function renderMain(nav) {
@@ -208,22 +268,24 @@
       <button class="icon-btn" data-act="ynext" aria-label="Ano seguinte">${ic('right')}</button></div>`;
   }
   function topHTML() {
-    const a = ui.view === 'contas' && acc(ui.accId), up = a ? 'back-acc' : navOf(ui.view) !== ui.view ? 'go' : '';
+    const a = ui.view === 'contas' && acc(ui.accId), up = a ? 'contas' : navOf(ui.view) !== ui.view ? navOf(ui.view) : '';
     const main = C.mainAccount(S());
     const title = a ? a.name : VIEWS[ui.view].t;
     const eye = `<button class="icon-btn eye" data-act="hide-toggle" aria-pressed="${hidden}" aria-label="${hidden ? 'Mostrar valores' : 'Esconder valores'}" title="${hidden ? 'Mostrar valores' : 'Esconder valores'}">${ic(hidden ? 'eyeoff' : 'eye')}</button>`;
-    return `${up ? `<button class="icon-btn up${a ? '' : ' phone'}" data-act="${up}" data-v="${navOf(ui.view)}" aria-label="Voltar a ${a ? 'Contas' : VIEWS[navOf(ui.view)].t}">${ic('left')}</button>` : ''}<h1 class="tb-title">${esc(ui.view === 'inicio' && main ? main.name : title)}</h1>${eye}${syncPill()}`;
+    return `${up ? `<button class="icon-btn up${a ? '' : ' phone'}" data-act="up" data-v="${up}" aria-label="Voltar a ${VIEWS[up].t}">${ic('left')}</button>` : ''}<h1 class="tb-title">${esc(ui.view === 'inicio' && main ? main.name : title)}</h1>${eye}${syncPill()}`;
   }
   function bottomHTML() {
     const b = v => `<button data-act="go" data-v="${v}" ${navOf(ui.view) === v ? 'aria-current="page"' : ''}>${ic(VIEWS[v].i)}<span>${VIEWS[v].t}</span></button>`;
     return b('inicio') + b('movimentos') + `<button class="fab" data-act="new">${ic('plus')}<span>Novo</span></button>` + b('planear') + b('mais');
   }
+  const CMD_KEY = /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
   /** Menu do computador: há espaço para as secções todas, por isso não precisa do «Mais». */
   function sideHTML() {
     const item = (act, i, t, on) => `<button class="side-i" ${act} ${on ? 'aria-current="page"' : ''}>${ic(i)}<span>${t}</span></button>`;
     const go = v => item(`data-act="go" data-v="${v}"`, VIEWS[v].i, VIEWS[v].t, ui.view === v);
     return `<p class="side-t">Caderno</p>
       <button class="btn pri" data-act="new" aria-keyshortcuts="n">${ic('plus')}Novo<kbd aria-hidden="true">N</kbd></button>
+      <button class="side-i" data-act="cmd" aria-keyshortcuts="Control+K Meta+K">${ic('search')}<span>Procurar</span><kbd aria-hidden="true">${CMD_KEY}</kbd></button>
       <nav aria-label="Secções">${['inicio', 'movimentos', 'contas', 'gastos', 'planear'].map(go).join('')}<hr>${['investimentos', 'amigos', 'etiquetas', 'categorias'].map(go).join('')}<hr>${item('data-act="import-pdf"', 'book', 'Importar extrato')}${go('definicoes')}</nav>`;
   }
 
@@ -427,9 +489,15 @@
   }
 
   // ---------------------------------------------------------------- Movimentos
+  /** Diz se um movimento corresponde ao que se escreveu: nome, nota, conta, categoria ou valor. */
+  function movMatcher(text) {
+    const q = C.placeKey(text), byAmount = C.amountMatcher(text);
+    if (!q) return () => true;
+    return m => C.placeKey([m.place, m.note, catLabel(m.categoryId, m.subId), accName(m.accountId), m.toAccountId ? accName(m.toAccountId) : '', m.friendId ? frName(m.friendId) : '', m.paidByFriendId ? frName(m.paidByFriendId) : '', ...m.splits.map(x => frName(x.friendId)), ...m.tags.map(t => (tagOf(t) || {}).name || ''), m.fxCurrency || ''].join(' ')).includes(q) || !!(byAmount && [m.amount, C.myShare(m), m.fxAmount].some(byAmount));
+  }
   function filteredMovements() {
     const s = S();
-    const q = C.placeKey(ui.q), byAmount = C.amountMatcher(ui.q);
+    const hit = movMatcher(ui.q);
     return s.movements.filter(m => {
       if (ui.fmonth && m.date.slice(0, 7) !== ui.fmonth) return false;
       if (ui.ftype !== 'todos') {
@@ -438,11 +506,7 @@
       if (ui.facc && m.accountId !== ui.facc && m.toAccountId !== ui.facc) return false;
       if (ui.fcat && m.categoryId !== ui.fcat) return false;
       if (ui.ftag && !m.tags.includes(ui.ftag)) return false;
-      if (q) {
-        const hay = C.placeKey([m.place, m.note, catLabel(m.categoryId, m.subId), accName(m.accountId), m.toAccountId ? accName(m.toAccountId) : '', m.friendId ? frName(m.friendId) : '', m.paidByFriendId ? frName(m.paidByFriendId) : '', ...m.splits.map(x => frName(x.friendId)), ...m.tags.map(t => (tagOf(t) || {}).name || ''), m.fxCurrency || ''].join(' '));
-        if (!hay.includes(q) && !(byAmount && [m.amount, C.myShare(m), m.fxAmount].some(byAmount))) return false;
-      }
-      return true;
+      return hit(m);
     }).sort(byDateDesc);
   }
   function movListHTML() {
@@ -879,12 +943,12 @@
       on(map) { Object.assign(el._h, map); return api; },
       onInp(map) { Object.assign(el._i, map); return api; },
       onChg(map) { Object.assign(el._c, map); return api; },
-      close() {
+      close(atOnce) {
         if (api.closed) return;
         api.closed = true;
-        bg.remove(); el.remove();
+        leave(el, bg, atOnce);
         stack.splice(stack.indexOf(api), 1);
-        if (!stack.length) document.body.classList.remove('noscroll');
+        if (!stack.length) { document.body.classList.remove('noscroll'); release(); }
         if (api.onClose) api.onClose();
         if (lastFocus && document.contains(lastFocus)) { try { lastFocus.focus({ preventScroll: true }); } catch (e) { /* sem foco */ } }
       },
@@ -897,11 +961,68 @@
     for (const ev of ['input', 'change']) el.addEventListener(ev, () => { api.dirty = true; });
     api.dismiss = async () => { if (!api.dirty || await ask({ title: 'Sair sem guardar?', html: 'O que escreveste aqui perde-se.', cancel: 'Continuar a editar', ok: 'Sair sem guardar', danger: true })) api.close(); };
     bg.addEventListener('click', () => api.dismiss());
+    swipe(el, bg, api);
     stack.push(api);
+    hold();
     document.body.classList.add('noscroll');
     return api;
   }
-  function closeAll() { while (stack.length) stack[stack.length - 1].close(); }
+  function closeAll() { while (stack.length) stack[stack.length - 1].close(true); }
+  const isPhone = () => getComputedStyle($('#bottom')).display !== 'none';   // no computador os painéis abrem ao centro
+  /** Quanto o painel está abaixo do sítio dele neste instante, mesmo a meio de uma animação. */
+  const lowered = el => Math.max(0, el.getBoundingClientRect().bottom - el.offsetTop - el.offsetHeight);
+  /** O painel sai a deslizar. Já não responde a nada: dois toques em «Guardar» não gravam duas vezes. */
+  function leave(el, bg, atOnce) {
+    const gone = () => { bg.remove(); el.remove(); };
+    if (atOnce || calm.matches || document.hidden) { gone(); return; }
+    el.inert = true; bg.inert = true; el._h = {};
+    const o = { duration: 180, easing: EASE, fill: 'forwards' };
+    const from = lowered(el);
+    el.animate(isPhone() ? { translate: ['0 ' + from + 'px', '0 100%'] } : { opacity: [1, 0] }, o);
+    bg.animate({ opacity: [getComputedStyle(bg).opacity, 0] }, o);
+    setTimeout(gone, o.duration);
+  }
+  /** No telemóvel, arrastar para baixo fecha o painel. Apanha-se a meio de uma animação e volta ao sítio se desistires. */
+  function swipe(el, bg, api) {
+    let on = false, x0 = 0, y0 = 0, base = 0, d = 0, v = 0, y1 = 0, t1 = 0;   // on: null enquanto não se sabe se é arrasto
+    el.addEventListener('touchstart', e => {
+      on = e.touches.length === 1 && isPhone() ? null : false;
+      for (let n = e.target; on === null && n && n !== el; n = n.parentElement) if (n.scrollTop > 0) on = false;   // aqui o dedo está a andar na lista
+      x0 = e.touches[0].clientX; y0 = y1 = e.touches[0].clientY; t1 = e.timeStamp; v = 0;
+    }, { passive: true });
+    el.addEventListener('touchmove', e => {
+      if (on === false) return;
+      const y = e.touches[0].clientY;
+      if (on === null) {
+        const dx = Math.abs(e.touches[0].clientX - x0), dy = y - y0;
+        if (!dx && !dy) return;
+        on = dy > dx && e.cancelable;
+        if (!on) return;
+        base = lowered(el);
+        for (const n of [el, bg]) { n.style.animation = 'none'; n.getAnimations().forEach(a => a.cancel()); }
+      }
+      e.preventDefault();
+      d = Math.max(0, base + y - y0);
+      if (e.timeStamp > t1) v = (y - y1) / (e.timeStamp - t1);
+      y1 = y; t1 = e.timeStamp;
+      el.style.translate = '0 ' + d + 'px';
+      bg.style.opacity = 1 - d / el.offsetHeight;
+    }, { passive: false });
+    const drop = e => {
+      if (on !== true) return;
+      on = false;
+      const shut = e.type === 'touchend' && (v > 0.5 || (d > el.offsetHeight / 3 && v > -0.1));
+      if (shut && !api.dirty) { api.close(); return; }
+      if (!calm.matches) {
+        el.animate({ translate: ['0 ' + d + 'px', '0 0px'] }, { duration: 260, easing: EASE });
+        bg.animate({ opacity: [bg.style.opacity, 1] }, 260);
+      }
+      el.style.translate = ''; bg.style.opacity = '';
+      if (shut) api.dismiss();
+    };
+    el.addEventListener('touchend', drop);
+    el.addEventListener('touchcancel', drop);
+  }
 
   function ask(o) {
     return new Promise(res => {
@@ -1587,7 +1708,7 @@
         if (!(await ask({ title: 'Apagar esta conta?', html: `<b>${esc(ex.name)}</b> não tem movimentos e vai ser apagada.`, ok: 'Apagar', danger: true }))) return;
         const inv = St.commit([{ coll: 'accounts', id: ex.id, value: null }].concat(card ? { coll: 'cards', id: ex.id, value: null } : []));
         sh.close();
-        if (ui.accId === ex.id) { ui.accId = null; render(true); }
+        if (ui.accId === ex.id) go('contas');
         toast('Conta apagada.', { undo: inv });
       },
     });
@@ -2980,6 +3101,39 @@
     return own;
   }
 
+  // ---------------------------------------------------------------- comandos (computador)
+  /** Escrever para ir a uma secção, abrir uma conta, achar um movimento ou registar um. */
+  function openCommands() {
+    const sh = sheet('Procurar', 'cmd');
+    const s = S(), cmd = (t, i, act, data, key, sub) => ({ t, ico: ic(i), act, data: data || {}, key, sub });
+    const all = [
+      cmd('Nova despesa', 'plus', 'new', { type: 'despesa' }, 'N'), cmd('Nova receita', 'plus', 'new', { type: 'receita' }), cmd('Nova transferência', 'swap', 'new', { type: 'transferencia' }, 'T'),
+      ...Object.keys(VIEWS).filter(v => v !== 'mais').map(v => cmd(VIEWS[v].t, VIEWS[v].i, 'go', { v })),
+      cmd('Importar extrato', 'book', 'import-pdf'), cmd('Colar movimentos', 'edit', 'paste'), cmd('Fazer cópia de segurança', 'down', 'export'), cmd(hidden ? 'Mostrar valores' : 'Esconder valores', hidden ? 'eye' : 'eyeoff', 'hide-toggle'),
+      ...liveAccounts().map(a => cmd(a.name, 'wallet', 'open-acc', { id: a.id }, '', 'Conta')), ...s.friends.map(f => cmd(f.name, 'users', 'open-friend', { id: f.id }, '', 'Amigo')),
+    ];
+    let list = [], at = 0;
+    sh.body(`<input id="cmd-q" class="in" enterkeyhint="go" data-inp="cmd-q" placeholder="Secção, conta, movimento ou valor" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="cmd-l" aria-label="Procurar"><div id="cmd-l" class="cmd-l" role="listbox" aria-label="Resultados"></div>`);
+    const inp = sh.el.querySelector('#cmd-q'), box = sh.el.querySelector('#cmd-l');
+    const mark = () => { [...box.children].forEach((b, i) => b.setAttribute('aria-selected', i === at)); if (list.length) { inp.setAttribute('aria-activedescendant', 'cmd-' + at); box.children[at].scrollIntoView({ block: 'nearest' }); } else inp.removeAttribute('aria-activedescendant'); };
+    const paint = () => {
+      const q = C.placeKey(inp.value), hit = movMatcher(inp.value);
+      list = q ? all.filter(x => C.placeKey(x.t).includes(q)).concat(s.movements.filter(hit).sort(byDateDesc).slice(0, 6).map(m => { const i = movInfo(m); return { t: i.title, ico: ic('list'), act: 'edit-mov', data: { id: m.id }, sub: dayName(m.date), v: i.amount }; })) : all.slice(0, 14);
+      at = 0;
+      box.innerHTML = list.map((x, i) => `<button class="cmd-i" id="cmd-${i}" role="option" tabindex="-1" data-act="cmd-run" data-i="${i}">${x.ico}<span class="t">${esc(x.t)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}${x.v ? `<span class="num">${esc(x.v)}</span>` : ''}${x.key ? `<kbd>${x.key}</kbd>` : ''}</button>`).join('') || '<p class="muted">Nada corresponde. Procura outro nome ou valor.</p>';
+      mark();
+    };
+    const run = x => { if (!x) return; sh.close(true); ACT[x.act]({ dataset: x.data }); };
+    sh.on({ 'cmd-run': el => run(list[+el.dataset.i]) });
+    sh.onInp({ 'cmd-q': () => { sh.dirty = false; paint(); } });
+    inp.addEventListener('keydown', e => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (step && list.length) { e.preventDefault(); at = (at + step + list.length) % list.length; mark(); } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); run(list[at]); }
+    });
+    paint();
+    inp.focus({ preventScroll: true });
+  }
+
   // ---------------------------------------------------------------- ações globais
   function clearFilters() { Object.assign(ui, { q: '', ftype: 'todos', facc: '', fcat: '', ftag: '', fmonth: '', shown: 0 }); }
   function setMain(id) {
@@ -2989,7 +3143,7 @@
     toast('O caderno passa a abrir em ' + a.name + '.', { undo: inv });
   }
   const ACT = {
-    go: el => { closeAll(); ui.accId = null; if (el.dataset.v === 'movimentos') clearFilters(); go(el.dataset.v); },
+    go: el => { closeAll(); if (el.dataset.v === 'movimentos') clearFilters(); go(el.dataset.v); },
     new: el => { closeAll(); const t = el.dataset.type; const preset = {}; if (el.dataset.acc) { preset.accountId = el.dataset.acc; preset.autoAcc = false; } openMov({ type: t || 'despesa', preset }); },
     'edit-mov': el => openMov({ id: el.dataset.id }),
     'skip-pend': el => skipPending(el.dataset.id),
@@ -3040,9 +3194,10 @@
       if (inv) toast('Capital investido da ' + a.name + ': ' + money(v) + '.', { undo: inv });
     },
     'sync-info': () => syncSheet(),
+    cmd: () => openCommands(),
     rk: el => { const k = el.dataset.id; ui.open[k] = !ui.open[k]; renderMain(false); },
-    'open-acc': el => { closeAll(); ui.shown = 0; ui.accId = el.dataset.id; if (ui.view !== 'contas') go('contas'); else render(true); },
-    'back-acc': () => { fresh(''); render(true); },
+    'open-acc': el => { closeAll(); go('contas', el.dataset.id); },
+    up: el => { if (history.state && history.state.from === el.dataset.v) history.back(); else go(el.dataset.v); },
     'pay-card': el => payCard(el.dataset.id),
     'edit-acc': el => openAccount(el.dataset.id),
     'new-acc': () => openAccount(null),
@@ -3113,6 +3268,7 @@
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && stack.length) { e.preventDefault(); stack[stack.length - 1].dismiss(); return; }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !stack.length && S()) { e.preventDefault(); openCommands(); return; }
     const typing = e.target.closest('input, textarea, select, [contenteditable]');
     if (!typing && !stack.length && !e.metaKey && !e.ctrlKey && !e.altKey && S()) {
       if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openMov({}); }
@@ -3121,7 +3277,7 @@
   });
 
   // ---------------------------------------------------------------- arranque
-  ui.view = readHash();
+  arrive();
   St.on('change', () => {
     queueRender();
     if (St.definitive && autoDay !== T()) setTimeout(() => automate(false), 0);
