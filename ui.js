@@ -336,11 +336,6 @@
     if (!r.length) return '';
     return `<div class="note">${ic('repeat', 'ni')}<p><b>${esc(r.map(x => x.name).join(' e '))}</b> ainda ${r.length === 1 ? 'não tem' : 'não têm'} dia definido. Indica o dia (e o valor, se for fixo) para aparecerem por confirmar todos os meses.</p><button class="btn sm" data-act="go" data-v="recorrentes">Configurar</button></div>`;
   }
-  function budgetNotice() {
-    const st = C.budgetStatus(S(), ui.month).filter(b => b.level === 'aviso' || b.level === 'limite');
-    if (!st.length) return '';
-    return st.map(b => { const o = b.budget.period === 'anual' ? 'orçamento anual de ' + b.year : 'orçamento'; return `<div class="note ${b.level === 'limite' ? 'crit' : 'warn'}">${ic('alert', 'ni')}<p><b>${esc(catLabel(b.budget.categoryId, b.budget.subId))}</b>: ${b.level === 'limite' ? (b.remaining < 0 ? 'excedeste o ' + o + ' em ' + esc(money(-b.remaining)) : 'chegaste ao limite do ' + o) : 'já vais em ' + C.formatPct(b.pct) + ' do ' + o} (${esc(money(b.spent))} de ${esc(money(b.limit))}).</p></div>`; }).join('');
-  }
   function accountsBlock() {
     const s = S();
     const bal = C.balanceSummary(s, T());
@@ -467,13 +462,6 @@
       </div></div></div>`;
   }
   function cmpLabel(range) { return C.monthName(range.prevKey) + (range.partial ? ' (até dia ' + range.day + ')' : ''); }
-  function deltaWords(cur, prev, prevName) {
-    if (!prev && !cur) return 'Nada gasto ainda';
-    if (!prev) return 'Sem gastos em ' + prevName + ' para comparar';
-    const d = (cur - prev) / Math.abs(prev);
-    if (Math.abs(d) < 0.005) return 'Igual a ' + prevName;
-    return C.formatPct(Math.abs(d)) + (d > 0 ? ' acima de ' : ' abaixo de ') + prevName;
-  }
 
   // ---------------------------------------------------------------- Movimentos
   function filteredMovements() {

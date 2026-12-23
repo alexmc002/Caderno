@@ -116,6 +116,16 @@
     try { const c = JSON.parse(raw); if (c && c.v === 1 && c.base && c.pending) return c; } catch (e) { /* cópia local estragada */ }
     return null;
   }
+  /** Outro separador gravou: junta o que ele tem por enviar, para o próximo saveCache daqui não o apagar. */
+  function onOtherTab(ev) {
+    if (!cacheKey || !ev.newValue || ev.key !== LS + 'cache:' + cacheKey) return;
+    const c = loadCache(cacheKey);
+    if (!c || !keys(c.pending).length) return;
+    mergePendingFrom(c.pending);
+    rebuild();
+    emit('change');
+    scheduleFlush(500);
+  }
   function useCache(c) { base = c.base || {}; baseIsSeed = !!c.baseIsSeed; pending = c.pending || {}; known = c.known || {}; }
   function seedBase() { base = docsFromState(C.defaultState(Date.now())); baseIsSeed = true; }
 
@@ -322,6 +332,7 @@
   }
 
   async function init() {
+    root.addEventListener('storage', onOtherTab);
     const last = lsGet('last');
     if (last) { const c = loadCache(last); if (c) { cacheKey = last; useCache(c); rebuild(); emit('change'); } }
     updateStatus();

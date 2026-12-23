@@ -145,9 +145,6 @@ kbd{font:500 var(--text-xs) var(--font-body);border-radius:var(--space-2xs);padd
 .sync{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-xs);min-width:36px;min-height:var(--control);padding:0 var(--space-xs);border:0;border-radius:var(--radius-input);background:none;font-size:var(--text-sm);color:var(--color-muted)}
 .sync i,.sync-big i{width:8px;height:8px;flex:none;border-radius:50%;background:var(--color-accent)}
 .sync span{display:none}
-.s-busy i{background:var(--color-muted)}
-.s-warn i{background:var(--color-warn-fill)}
-.s-bad i{background:var(--color-error)}
 .sync-big{display:flex;align-items:center;gap:var(--space-sm);font-size:var(--text-lg);margin-bottom:var(--space-xs)}
 
 /* Início: o total, o organizador do mês e as três linhas do livro */
@@ -360,13 +357,6 @@ button.row:active,button.rank:active,button.meter-row:active{background:var(--co
 .more-i:active{background:var(--color-paper-3)}
 .more-i[aria-current=page],.more-i[aria-current=page] .ic{color:var(--color-accent)}
 .facts{padding-left:var(--space-md);margin:var(--space-xs) 0 var(--space-sm)}
-.tests{list-style:none;margin:var(--space-sm) 0;padding:0;border-top:1px solid var(--color-rule)}
-.tests li{display:flex;gap:var(--space-sm);padding:var(--space-xs) 0;border-bottom:1px solid var(--color-rule);font-size:var(--text-sm)}
-.tests li span{flex:none;width:20px;font-weight:700;color:var(--color-accent)}
-.tests li.ko span,.tests small,.tests-sum.bad{color:var(--color-error)}
-.tests small{display:block}
-.tests-sum{font-size:var(--text-lg)}
-.tests-sum.good{color:var(--color-accent)}
 @keyframes rise{from{transform:translateY(48px)}}
 @keyframes toastin{from{transform:translateY(12px);opacity:0}}
 @keyframes fade{from{opacity:0}}
