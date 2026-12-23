@@ -446,7 +446,7 @@
     const act = x.movementId ? `data-act="edit-mov" data-id="${esc(x.movementId)}"` : `data-act="edit-fix" data-coll="${x.subscriptionId ? 'subscriptions' : 'recurring'}" data-id="${esc(x.subscriptionId || x.recurringId)}"`;
     const late = x.movementId && x.date <= T();
     const when = x.date <= T() || C.daysBetween(T(), x.date) === 1 ? dayName(x.date) : C.weekday(x.date).slice(0, 3) + ', ' + dayMonth(x.date);
-    return `<button class="row" ${act}>${movInfo(x.m, id).ico}<span class="mt"><span class="t">${esc(planTitle(x, id))}</span><span class="s">${esc([when[0].toUpperCase() + when.slice(1), late ? 'por confirmar' : PER(x.period).toLowerCase()].filter(Boolean).join(', '))}</span></span><span class="amt num ${v > 0 ? 'pos' : ''}"><span>${v == null ? 'por definir' : esc(money(v, { sign: true }))}</span>${after == null ? '' : `<small>ficas com ${esc(money(after))}</small>`}</span></button>`;
+    return `<button class="row" ${act}>${movInfo(x.m, id).ico}<span class="mt"><span class="t">${esc(planTitle(x, id))}</span><span class="s">${esc([when[0].toUpperCase() + when.slice(1), late ? 'por confirmar' : PER(x.period).toLowerCase()].filter(Boolean).join(', '))}</span></span><span class="amt num ${v > 0 ? 'pos' : ''}"><span>${v == null ? 'por definir' : esc(money(v, { sign: true }))}</span>${after == null ? '' : `<small>${esc(money(after))}</small>`}</span></button>`;
   }
 
   // ---------------------------------------------------------------- Início
@@ -487,11 +487,8 @@
   function movListHTML() {
     const list = filteredMovements();
     const q = ui.q.trim();
-    let spent = 0, income = 0;
-    for (const m of list) { if (m.status !== 'ok') continue; if (m.type === 'despesa') spent += C.myShare(m); else if (m.type === 'reembolso') spent -= m.amount; else if (m.type === 'receita') income += m.amount; }
-    const head = `<p class="list-sum">${plural(list.length, 'movimento', 'movimentos')}, gasto <b class="num">${esc(money(spent))}</b>, recebido <b class="num">${esc(money(income))}</b>${ui.facc && acc(ui.facc) ? `, saldo <b class="num">${esc(money(C.balances(S(), T())[ui.facc]))}</b>` : ''}</p>`;
     const any = q || ui.ftype !== 'todos' || ui.facc || ui.fcat || ui.ftag || ui.fmonth;
-    return head + (list.length ? movPage(list) : any ? empty('Nenhum movimento corresponde. Procura outro nome ou valor.', '<button class="btn" data-act="clear-f">Limpar procura</button>') : empty('Ainda não há movimentos.', `<button class="btn pri" data-act="new">${ic('plus')}Registar movimento</button>`));
+    return list.length ? movPage(list) : any ? empty('Nenhum movimento corresponde. Procura outro nome ou valor.', '<button class="btn" data-act="clear-f">Limpar procura</button>') : empty('Ainda não há movimentos.', `<button class="btn pri" data-act="new">${ic('plus')}Registar movimento</button>`);
   }
   function vMovimentos() {
     const s = S();
@@ -1165,8 +1162,8 @@
   function lineText(d) {
     const r = d.read;
     if (!d.line.trim()) return 'Escreve numa linha, por exemplo «ontem 34 mercearia». Ou preenche os campos.';
-    const got = [r.amount != null ? money(r.amount) : '', r.date ? dayName(r.date).toLowerCase() : '', r.accountId ? accName(r.accountId) : '', r.categoryId ? catLabel(r.categoryId, r.subId) : '', r.friendId ? 'a meias com ' + frName(r.friendId) : ''].filter(Boolean);
-    return got.length ? 'Percebi: ' + got.join(', ') + '.' + (r.amount == null ? ' Falta o valor.' : '') : 'Falta o valor, por exemplo 12,50.';
+    const got = [r.amount != null ? money(r.amount) : '', r.date ? dayName(r.date).toLowerCase() : '', r.categoryId ? catLabel(r.categoryId, r.subId) : '', r.friendId ? 'a meias com ' + frName(r.friendId) : ''].filter(Boolean);
+    return got.length ? 'Percebi: ' + got.join(', ') + '.' + (r.amount == null ? ' Falta o valor.' : '') + (d.accountId ? (d.type === 'receita' ? ' Entra em ' : ' Sai de ') + accName(d.accountId) + '.' : '') : 'Falta o valor, por exemplo 12,50.';
   }
   /** Passa para os campos o que mudou na linha. O que ela não diz, e o que corrigiste à mão, fica como está. */
   function applyLine(d) {

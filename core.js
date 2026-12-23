@@ -921,6 +921,23 @@
     ['c_saude', /\b(farmacia|medico|consulta|dentista)\b/], ['c_desporto', /\b(ginasio|piscina)\b/], ['c_cuidados', /\b(barbeiro|cabeleireiro)\b/], ['c_compras', /\b(roupa|sapatos|livro|livraria)\b/],
     ['c_presentes', /\b(prendas?|presentes?)\b/], ['c_ordenado', /\bordenado\b/],
   ];
+  /** A conta de que a linha fala. Aceita o nome sem as palavras pequenas («conta ordem») e, se só servir a uma conta, uma palavra dele: a seguir a «conta» ou no fim da linha. */
+  function lineAccount(state, cut) {
+    const small = ['a', 'as', 'o', 'os', 'e', 'de', 'da', 'do', 'das', 'dos'], kind = ['conta', 'cartao', 'banco'];
+    const live = state.accounts.filter(a => !a.archived).map(a => {
+      const all = placeKey(a.name).split(' ').filter(Boolean), main = all.filter(w => !small.includes(w));
+      return { id: a.id, meal: a.meal, words: main.length ? main : all };
+    }).filter(a => a.words.length);
+    const lead = '\\b(?:(?:da|do|na|no|em|com) )?(?:[ao] )?', gap = `(?:[^a-z0-9]+(?:${small.join('|')}))*[^a-z0-9]+`;
+    const forms = live.map(a => [a.id, a.words.join(gap)]).sort((a, b) => b[1].length - a[1].length);
+    const meal = live.find(a => a.meal);
+    if (meal) forms.push([meal.id, '(?:cartao )?refeicao']);
+    const own = live.flatMap(a => a.words.filter(w => w.length > 2 && !kind.includes(w) && live.every(b => b === a || !b.words.includes(w))).map(w => [a.id, w]));
+    for (const [id, w] of own) forms.push([id, `(?:${kind.join('|')})${gap}${w}`]);
+    for (const [id, w] of own) forms.push([id, w + '(?= *(?:[+]? ?[\\d.,]+ ?(?:€|euros?)?)? *$)']);
+    const hit = forms.find(([, w]) => cut(new RegExp(lead + w + (w.endsWith('$)') ? '' : '\\b'))));
+    return hit ? hit[0] : null;
+  }
   /** Lê «ontem 34 mercearia conta da casa». Só usa o que reconhece; o resto fica no nome. */
   function readLine(state, text, today) {
     let s = ' ' + str(text, 200).normalize('NFC').replace(/\s+/g, ' ') + ' ';
@@ -938,10 +955,8 @@
     }
     for (const f of state.friends) if (word(f.name) && cut(new RegExp('\\b(?:a meias|dividid[oa]|dividir) com (?:[ao] )?' + word(f.name) + '\\b'))) { o.friendId = f.id; break; }
     const inc = cut(/\b(?:recebi|recebido)\b/);
-    const names = state.accounts.filter(a => !a.archived && word(a.name)).map(a => [a.id, word(a.name)]).sort((a, b) => b[1].length - a[1].length);
-    const meal = state.accounts.find(a => a.meal && !a.archived);
-    if (meal) names.push([meal.id, '(?:cartao )?refeicao']);
-    for (const [id, w] of names) if (cut(new RegExp('\\b(?:(?:da|do|na|no|em|com) )?(?:[ao] )?' + w + '\\b'))) { o.accountId = id; break; }
+    o.accountId = lineAccount(state, cut);
+    if (!o.accountId) delete o.accountId;
     const a = cut(/(\+ ?)?(\d{1,3}(?:\.\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d.,]*\d) ?(?:€|euros?\b)?/);
     if (a) o.amount = +a[2].replace(/\./g, '') * 100 + +(a[3] || '').padEnd(2, '0');
     if (inc || (a && a[1])) o.type = 'receita';

@@ -46,6 +46,13 @@ assert.deepEqual(read('48,60 jantar a meias com a Rita'), { friendId: 'rita', am
 assert.equal(read('dia 28 1.234,5€ Continente').date, '2026-11-28');
 assert.equal(read('dia 28 1.234,5€ Continente').amount, 123450);
 assert.equal(read('20 Lidl refeição').accountId, 'acc_refeicao');
+for (const l of ['15 almoco conta ordem', '15 almoço da conta à ordem', 'almoço 15 conta a ordem', '15 almoço ordem', 'almoço ordem 15€']) {
+  const x = read(l);
+  assert.deepEqual([x.accountId, x.place.toLowerCase().replace('ç', 'c'), x.amount], ['acc_corrente', 'almoco', 1500], l);
+}
+assert.equal(read('20 almoço dinheiro').accountId, 'acc_cash');
+assert.equal(read('34 mercearia casa').accountId, 'casa');
+assert.equal(read('30 casa dos presentes').accountId, undefined);
 assert.equal(read('recebi 900 ordenado').type, 'receita');
 assert.deepEqual(read(''), { place: '' });
 
