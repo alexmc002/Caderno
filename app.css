@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: o do Caderno, a preto e branco · redesign: full
- * nav: five-place bar on the phone, balance pane on desktop · signature: o saldo em grande e, logo abaixo, o que já está marcado · states: loading, empty, error, full
+ * nav: five-place bar on the phone, sidebar with every section on desktop, one side column plus list per screen · signature: o saldo em grande e, logo abaixo, o que já está marcado · states: loading, empty, error, full
  * axes: light/grotesk-sans/monochrome · posture: restrained · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4 · weakest: E, todos os ecrãs partilham uma linha e um botão */
 /* Hallmark · answered F6 · Schibsted's tabular comma leaves a hole in 1.650,00; column amounts use Instrument Sans tabular */
@@ -57,7 +57,7 @@
   --radius-card:20px;--radius-input:12px;--radius-cell:7px;--radius-pill:999px;
   --ease-out:cubic-bezier(.16,1,.3,1);--dur-micro:120ms;--dur-short:200ms;
   --z-raised:10;--z-sticky:200;--z-nav:300;--z-modal:400;--z-toast:500;
-  --gutter:20px;--bar:72px;--control:44px;--pane:440px;
+  --gutter:20px;--bar:72px;--control:44px;--pane:232px;
 }
 
 /* base */
@@ -86,7 +86,7 @@ svg{display:block}
 
 /* estrutura */
 .app{min-height:100dvh}
-.side,.top .desk{display:none}
+.side{display:none}
 .top{position:sticky;top:0;z-index:var(--z-sticky);display:flex;align-items:center;gap:var(--space-2xs);min-height:60px;padding:var(--space-xs) var(--space-sm) var(--space-xs) var(--gutter);background:var(--color-paper)}
 .tb-title{flex:1;font-size:var(--text-xl);line-height:1.15;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .icon-btn{width:var(--control);height:var(--control);display:inline-grid;place-items:center;flex:none;border:0;border-radius:var(--radius-input);background:none;color:inherit}
@@ -101,7 +101,7 @@ svg{display:block}
 .per{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-xs);margin:var(--space-2xs) 0 var(--space-md)}
 .main{padding-bottom:calc(var(--bar) + var(--space-xl) + env(safe-area-inset-bottom))}
 .wrap{max-width:1040px;margin:0 auto;padding:0 var(--gutter)}
-.wrap.narrow{max-width:640px}
+.wrap.narrow,.wrap.duo,.wrap.cols{max-width:640px}
 .sec+p,.chips+p,.rows+p,p+p.small{margin-top:var(--space-sm)}
 
 /* ritmo */
@@ -133,7 +133,6 @@ svg{display:block}
 .sync-big{display:flex;align-items:center;gap:var(--space-sm);font-size:var(--text-lg);margin-bottom:var(--space-xs)}
 
 /* saldo da conta */
-.bal-n{display:none;font-size:var(--text-md);letter-spacing:0}
 .bal-v{font:700 var(--text-total)/1.15 var(--font-display);letter-spacing:-.04em;white-space:nowrap}
 .bal-v.long{font-size:var(--text-3xl)}
 .bal-b{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-xs);margin-top:var(--space-md)}
@@ -143,7 +142,6 @@ svg{display:block}
 .bal-d>:last-child{text-align:right}
 .bal-d small{display:block;font-size:var(--text-sm);font-weight:400;color:var(--color-muted)}
 .bal-d small.pos{color:var(--color-in)}
-.bal-b .btn[aria-current]{box-shadow:inset 0 0 0 2px var(--color-ink)}
 
 /* por confirmar */
 .pends{display:grid;gap:var(--space-xs)}
@@ -510,28 +508,60 @@ th:first-child,td:first-child{padding-left:0}
   .stats.three>div{grid-template-columns:minmax(0,1fr);align-content:start;border-bottom:0}
   .stats.three b{font-size:var(--text-xl);text-align:left}
 }
-@media (min-width:900px){
-  :root{--gutter:40px}
-  .phone{display:none!important}
-  .top .desk{display:inline}
-  .app{display:grid;grid-template-columns:min(var(--pane),40vw) minmax(0,1fr);grid-template-rows:auto 1fr}
-  .side{display:block;grid-row:1/span 2;position:sticky;inset-block-start:0;height:100dvh;padding:var(--space-lg) var(--space-xl) calc(var(--bar) + var(--space-xl));border-right:1px solid var(--color-rule);overflow-y:auto}
-  .side .bal-n{display:block}
-  .top{grid-column:2;min-height:80px;padding:var(--space-md) var(--gutter)}
+/* computador: menu à esquerda com as secções todas. Uma janela a meio ecrã também conta, desde que haja rato */
+@media (min-width:900px),(min-width:720px) and (hover:hover){
+  :root{--gutter:32px;--page:1120px}
+  .phone,.bottom{display:none!important}
+  .app{display:grid;grid-template-columns:var(--pane) minmax(0,1fr);grid-template-rows:auto 1fr}
+  .side{display:flex;flex-direction:column;gap:var(--space-md);grid-row:1/span 2;position:sticky;inset-block-start:0;height:100dvh;padding:var(--space-lg) var(--space-sm);background:var(--color-paper-2);border-right:1px solid var(--color-rule);overflow-y:auto}
+  .side-t{padding:0 var(--space-sm);font:700 var(--text-lg)/1.2 var(--font-display);letter-spacing:-.02em}
+  .side .btn{flex:none;justify-content:flex-start;padding:0 var(--space-sm);gap:var(--space-sm)}
+  .side kbd{margin-left:auto;font:inherit;font-size:var(--text-sm);font-weight:400}
+  .side nav{display:grid;gap:var(--space-3xs)}
+  .side hr{width:100%;margin:var(--space-xs) 0;border:0;border-top:1px solid var(--color-rule)}
+  .side-i{display:flex;align-items:center;gap:var(--space-sm);min-height:40px;padding:0 var(--space-sm);border:0;border-radius:var(--radius-input);background:none;color:var(--color-ink-2);font-weight:500;text-align:left}
+  .side-i .ic{width:20px;height:20px}
+  .side-i:hover{background:var(--color-paper-3)}
+  .side-i[aria-current=page]{background:var(--color-accent-soft);color:var(--color-ink);font-weight:700}
+  .top{grid-column:2;min-height:80px;padding:var(--space-md) max(var(--gutter),(100% - var(--page))/2 + var(--gutter))}
   .tb-title{font-size:var(--text-2xl)}
-  .wrap{margin:0}
   .main{grid-column:2;padding-bottom:var(--space-2xl)}
-  .bottom{inset:auto auto 0 0;width:calc(min(var(--pane),40vw) - 1px);padding:var(--space-xs) var(--space-lg)}
-  .toasts{inset:auto var(--space-lg) var(--space-lg) calc(min(var(--pane),40vw) + var(--space-lg))}
-  body.noscroll .toasts{inset:auto var(--space-lg) var(--space-lg) auto;width:380px}
+  .wrap,.wrap.narrow,.wrap.duo,.wrap.cols{max-width:var(--page)}
+  .chips.seg.wide{display:inline-grid;grid-auto-columns:minmax(128px,1fr)}
+  .toasts,body.noscroll .toasts{inset:auto var(--space-lg) var(--space-lg) auto;width:420px}
   .sheet{--gutter:var(--space-lg);inset:50% auto auto 50%;width:600px;max-height:88dvh;border-radius:var(--radius-card);transform:translate(-50%,-50%);animation-name:pop}
   .sheet.dlg{width:480px}
   .sheet.mov{width:660px}
-  .sheet.imp{width:760px}
+  .sheet.imp{width:min(760px,96vw)}
   .tiles{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
-@media (min-width:1280px){
-  .grid2{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0 var(--space-xl)}
+@media (min-width:1080px){
+  :root{--gutter:40px}
+  /* Início: o que já aconteceu à esquerda, o que falta à direita */
+  .home{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0 var(--space-2xl);align-items:start}
+  .home>:last-child>.sec:first-of-type{padding-top:0}
+  /* os outros ecrãs: resumo, filtros e botões numa coluna que fica à vista, a lista na outra */
+  .duo{display:grid;grid-template-columns:280px minmax(0,1fr);gap:0 48px;align-items:start}
+  .wrap>.duo{margin-top:var(--space-lg)}
+  .duo>:first-child{margin-top:0;padding-top:0}
+  .duo>:first-child:not(:has(.rows)){position:sticky;top:80px}   /* com posições pode ser mais alta do que o ecrã */
+  .duo>.what{padding-top:var(--space-md)}
+  .duo>.sec,.duo>:last-child>.sec:first-child,.duo>#mlist .dg:first-child{padding-top:0;margin-top:0}
+  .duo .search .in::placeholder{font-size:var(--text-sm)}
+  .duo .selects{grid-template-columns:minmax(0,1fr)}
+  .duo>:first-child>.actions .btn{flex:1 1 100%;justify-content:flex-start}
+  .cols{columns:2;column-gap:var(--space-2xl)}
+  .cols>.sec{break-inside:avoid;padding:0 0 28px}
+  .grid2{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0 var(--space-2xl)}
+  .dlist{container-type:inline-size}
+}
+/* movimentos em colunas, quando a lista tem largura para isso: sítio, categoria, conta e valor alinhados de cima a baixo */
+@container (min-width:620px){
+  .dlist .row{min-height:52px}
+  .dlist .row .mt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--space-md);align-items:center}
+  .dlist .row .amt{max-width:none;flex-direction:row-reverse;align-items:center}
+  .dlist .row .amt>span{min-width:112px}
+  .dlist .row .amt small{width:120px;text-align:left}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (forced-colors:active){.cal-d::before,.rank .bar i,.fig .s1,.fig .s2,.fig path.ln,.fig circle.dot{forced-color-adjust:none}}
