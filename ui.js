@@ -387,12 +387,14 @@
   const planTitle = (x, id) => (x.m.type === 'transferencia' ? x.m.place || (id === x.m.toAccountId ? 'De ' + accName(x.m.accountId) : 'Para ' + accName(x.m.toAccountId)) : movInfo(x.m, id).title);
   /** Saldo e os dois botões. No computador fica sempre à esquerda; no telemóvel só no Início e dentro de uma conta. */
   function balBlock(a, cls) {
-    const s = S(), b = C.balances(s, T())[a.id], v = money(b);
+    const s = S(), sum = C.balanceSummary(s, T()), b = sum.byAccount[a.id], v = money(b);
+    const diff = sum.dia - C.balanceSummary(s, C.addDays(T(), -1)).dia;   // só o dia a dia: a poupança e os investimentos ficam de fora
     const btn = (view, t, txt) => `<button class="btn" data-act="go" data-v="${view}" ${ui.view === view ? 'aria-current="page"' : ''}>${t}<small class="num">${esc(txt)}</small></button>`;
     return `<section class="bal ${cls}" aria-label="Saldo: ${esc(a.name)}">
       <h2 class="bal-n">${esc(a.name)}</h2>
       <p class="bal-v num${v.length > 11 ? ' long' : ''}${b < 0 ? ' neg' : ''}">${esc(v)}</p>
-      ${ui.view === 'contas' && ui.accId ? '' : `<div class="bal-b">${btn('contas', 'Contas', money(C.balanceSummary(s, T()).total) + ' no total')}${btn('gastos', 'Gastos', money(C.monthTotals(s, C.monthKey(T())).spent) + ' este mês')}</div>`}
+      ${ui.view === 'contas' && ui.accId ? '' : `<div class="bal-b">${btn('contas', 'Contas', money(sum.total) + ' no total')}${btn('gastos', 'Gastos', money(C.monthTotals(s, C.monthKey(T())).spent) + ' este mês')}</div>
+      <p class="bal-d"><span>Total sem investimentos<small class="num">${esc(money(sum.dia))}</small></span><span class="num${diff > 0 ? ' pos' : ''}">${diff ? esc(money(diff, { sign: true })) : 'Sem mudança'}<small>desde ontem</small></span></p>`}
     </section>`;
   }
   const PER = p => (p ? C.PERIOD_LABEL[p] : '');
@@ -411,16 +413,13 @@
     if (!a) return `<div class="wrap">${empty('Ainda não tens contas.', `<button class="btn pri" data-act="new-acc">${ic('plus')}Nova conta</button>`)}</div>`;
     const todo = syncNotice() + backupNotice() + welcomeNotice() + recurringNotice();
     const next = forecast(a).next.filter(x => x.date > T()).slice(0, 3);
-    // os orçamentos com menos folga, do mais apertado para o menos
-    const tight = C.budgetStatus(s, C.monthKey(T())).filter(b => b.limit != null).sort((x, y) => y.pct - x.pct).slice(0, 3);
     const recent = s.movements.filter(m => m.status === 'ok' && m.date <= T() && (m.accountId === a.id || m.toAccountId === a.id)).sort(byDateDesc).slice(0, 5);
     return `<div class="wrap">${balBlock(a, 'phone')}
-      ${todo ? `<section class="sec todo"><h2>Para tratar</h2>${todo}</section>` : ''}
-      ${pendingNotice()}
-      <section class="sec"><h2>A seguir <button class="link" data-act="plan" data-v="previsao">Ver tudo</button></h2>${next.length ? `<div class="rows">${next.map(x => planRow(x, a.id)).join('')}</div>` : `<p class="muted">Nada marcado nesta conta até ${esc(longDay(C.addDays(T(), AHEAD)))}. Junta as subscrições e contas fixas em Planear.</p>`}</section>
-      ${tight.length ? `<section class="sec"><h2>Orçamentos <button class="link" data-act="plan" data-v="orcamentos">Ver tudo</button></h2>${tight.map(budgetRow).join('')}</section>` : ''}
       <section class="sec"><h2>Últimos movimentos ${recent.length ? `<button class="link" data-act="acc-movs" data-id="${esc(a.id)}">Ver tudo</button>` : ''}</h2>
-        ${recent.length ? `<div class="rows">${recent.map(m => movRow(m, a.id, true)).join('')}</div>` : empty('Ainda não registaste nada nesta conta.', `<button class="btn pri" data-act="new">${ic('plus')}Registar movimento</button>`)}</section></div>`;
+        ${recent.length ? `<div class="rows">${recent.map(m => movRow(m, a.id, true)).join('')}</div>` : empty('Ainda não registaste nada nesta conta.', `<button class="btn pri" data-act="new">${ic('plus')}Registar movimento</button>`)}</section>
+      <section class="sec"><h2>A seguir <button class="link" data-act="plan" data-v="previsao">Ver tudo</button></h2>${next.length ? `<div class="rows">${next.map(x => planRow(x, a.id)).join('')}</div>` : `<p class="muted">Nada marcado nesta conta até ${esc(longDay(C.addDays(T(), AHEAD)))}. Junta as subscrições e contas fixas em Planear.</p>`}</section>
+      ${pendingNotice()}
+      ${todo ? `<section class="sec todo"><h2>Para tratar</h2>${todo}</section>` : ''}</div>`;
   }
 
   // ---------------------------------------------------------------- Movimentos
