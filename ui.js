@@ -83,6 +83,7 @@
   const subOf = (c, sid) => (c && sid ? c.subs.find(s => s.id === sid) : null);
   const fr = id => S().friends.find(f => f.id === id);
   const tagOf = id => S().tags.find(t => t.id === id);
+  const cardOf = id => C.cardOf(S(), id);
   const accName = id => { const a = acc(id); return a ? a.name : 'Conta apagada'; };
   const frName = id => { const f = fr(id); return f ? f.name : 'Amigo apagado'; };
   const catLabel = (cid, sid) => { const c = cat(cid); if (!c) return 'Sem categoria'; const s = subOf(c, sid); return c.name + (s ? ' › ' + s.name : ''); };
@@ -256,7 +257,7 @@
         ico = tile('', ic('swap'));
         title = accName(m.accountId) + ' → ' + accName(m.toAccountId);
         const f = acc(m.accountId), t = acc(m.toAccountId);
-        parts.push(f && t && f.group === 'dia' && t.group === 'invest' ? 'investido' : f && t && f.group === 'invest' && t.group === 'dia' ? 'retirado do investimento' : 'transferência');
+        parts.push(f && t && f.group === 'dia' && t.group === 'invest' ? 'investido' : f && t && f.group === 'invest' && t.group === 'dia' ? 'retirado do investimento' : cardOf(m.toAccountId) ? 'pagamento do cartão' : 'transferência');
         sign = ctxAcc ? (ctxAcc === m.toAccountId ? 1 : -1) : 0;
         cls = 'mute';
         break;
@@ -385,14 +386,15 @@
   const dayMonth = iso => +iso.slice(8) + ' ' + C.monthShort(iso.slice(0, 7));
   const longDay = iso => +iso.slice(8) + ' de ' + C.monthName(iso.slice(0, 7));
   const dayName = iso => { const n = C.daysBetween(T(), iso); return n === 0 ? 'Hoje' : n === -1 ? 'Ontem' : n === 1 ? 'Amanhã' : C.formatDayHeader(iso) + (iso.slice(0, 4) !== T().slice(0, 4) ? ' de ' + iso.slice(0, 4) : ''); };
-  const planTitle = (x, id) => (x.m.type === 'transferencia' ? x.m.place || (id === x.m.toAccountId ? 'De ' + accName(x.m.accountId) : 'Para ' + accName(x.m.toAccountId)) : movInfo(x.m, id).title);
+  const planTitle = (x, id) => (x.m.type === 'transferencia' ? x.m.place || (x.cardId && id !== x.cardId ? 'Pagar ' + accName(x.cardId) : id === x.m.toAccountId ? 'De ' + accName(x.m.accountId) : 'Para ' + accName(x.m.toAccountId)) : movInfo(x.m, id).title);
   /** Saldo e os dois botões, no Início e dentro de uma conta. */
   function balBlock(a) {
-    const s = S(), sum = C.balanceSummary(s, T()), b = sum.byAccount[a.id], v = money(b);
+    const s = S(), sum = C.balanceSummary(s, T()), card = cardOf(a.id), b = card ? -sum.byAccount[a.id] : sum.byAccount[a.id], v = money(card ? Math.abs(b) : b);
     const diff = sum.dia - C.balanceSummary(s, C.addDays(T(), -1)).dia;   // só o dia a dia: a poupança e os investimentos ficam de fora
     const btn = (view, t, txt) => `<button class="btn" data-act="go" data-v="${view}">${t}<small class="num">${esc(txt)}</small></button>`;
     return `<section class="bal" aria-label="Saldo: ${esc(a.name)}">
-      <p class="bal-v num${v.length > 11 ? ' long' : ''}${b < 0 ? ' neg' : ''}">${esc(v)}</p>
+      <p class="bal-v num${v.length > 11 ? ' long' : ''}${b < 0 && !card ? ' neg' : ''}">${esc(v)}</p>
+      ${card ? `<p class="muted">${b > 0 ? 'em dívida' : b < 0 ? 'a teu favor' : 'sem dívida'}</p>` : ''}
       ${ui.view === 'contas' && ui.accId ? '' : `<div class="bal-b">${btn('contas', 'Contas', money(sum.total) + ' no total')}${btn('gastos', 'Gastos', money(C.monthTotals(s, C.monthKey(T())).spent) + ' este mês')}</div>
       <p class="bal-d"><span>Disponível<small>desde ontem</small></span><span class="num">${esc(money(sum.dia))}<small class="${diff > 0 ? 'pos' : ''}">${diff ? esc(money(diff, { sign: true })) : 'sem mudança'}</small></span></p>`}
     </section>`;
@@ -401,7 +403,7 @@
   /** Uma linha do que está marcado. `after` é o saldo depois dela, na Previsão. */
   function planRow(x, id, after) {
     const v = x.m.amount == null ? null : C.deltaIn(x.m, id);
-    const act = x.movementId ? `data-act="edit-mov" data-id="${esc(x.movementId)}"` : `data-act="edit-fix" data-coll="${x.subscriptionId ? 'subscriptions' : 'recurring'}" data-id="${esc(x.subscriptionId || x.recurringId)}"`;
+    const act = x.movementId ? `data-act="edit-mov" data-id="${esc(x.movementId)}"` : x.cardId ? `data-act="open-acc" data-id="${esc(x.cardId)}"` : `data-act="edit-fix" data-coll="${x.subscriptionId ? 'subscriptions' : 'recurring'}" data-id="${esc(x.subscriptionId || x.recurringId)}"`;
     const late = x.movementId && x.date <= T();
     const when = x.date <= T() || C.daysBetween(T(), x.date) === 1 ? dayName(x.date) : C.weekday(x.date).slice(0, 3) + ', ' + dayMonth(x.date);
     return `<button class="row" ${act}>${movInfo(x.m, id).ico}<span class="mt"><span class="t">${esc(planTitle(x, id))}</span><span class="s">${esc([when[0].toUpperCase() + when.slice(1), late ? 'por confirmar' : PER(x.period).toLowerCase()].filter(Boolean).join(', '))}</span></span><span class="amt num ${v > 0 ? 'pos' : ''}"><span>${v == null ? 'por definir' : esc(money(v, { sign: true }))}</span>${after == null ? '' : `<small>${esc(money(after))}</small>`}</span></button>`;
@@ -651,29 +653,51 @@
     const inv = C.investmentSummary(s, T());
     const under = a => {
       if (a.archived) return 'arquivada';
+      const card = cardOf(a.id), pay = card && C.cardNext(s, card, T());
+      if (card) return pay.amount ? `paga ${money(pay.amount)} a ${dayMonth(pay.date)}` : 'nada a pagar';
       const r = a.group === 'invest' && inv.rows.find(x => x.account.id === a.id);
       if (r) return 'ganho ' + money(r.gain, { sign: true }) + (r.pct != null ? ' (' + C.formatPct(r.pct, 1) + ')' : '');
       if (main && a.id === main.id) return 'conta principal';
       const n = next.find(x => x.date > T() && (x.m.accountId === a.id || x.m.toAccountId === a.id));
       return n ? 'a seguir: ' + planTitle(n, a.id) + ', ' + dayMonth(n.date) : 'nada marcado';
     };
-    const row = a => `<button class="row" data-act="open-acc" data-id="${esc(a.id)}">${accIco(a)}<span class="mt"><span class="t">${esc(a.name)}</span><span class="s">${esc(under(a))}</span></span><span class="amt num ${bal.byAccount[a.id] < 0 ? 'neg' : ''}">${esc(money(bal.byAccount[a.id]))}</span></button>`;
+    const free = a => { const c = cardOf(a.id); return c && c.limit ? `<small>livre ${esc(money(c.limit + bal.byAccount[a.id]))}</small>` : ''; };
+    const row = a => `<button class="row" data-act="open-acc" data-id="${esc(a.id)}">${accIco(a)}<span class="mt"><span class="t">${esc(a.name)}</span><span class="s">${esc(under(a))}</span></span><span class="amt num ${bal.byAccount[a.id] < 0 && !cardOf(a.id) ? 'neg' : ''}"><span>${esc(money(bal.byAccount[a.id]))}</span>${free(a)}</span></button>`;
     const grp = (list, title, total, more) => (list.length ? `<section class="sec"><h2>${title} ${total == null ? '' : `<small class="num">${esc(money(total))}</small>`}</h2><div class="rows">${list.map(row).join('')}</div>${more || ''}</section>` : '');
-    const of = g => s.accounts.filter(a => a.group === g && !a.archived);
+    const of = g => s.accounts.filter(a => (cardOf(a.id) ? 'cartao' : a.group) === g && !a.archived);
+    const debt = s.accounts.reduce((n, a) => n + (cardOf(a.id) ? bal.byAccount[a.id] : 0), 0);
     return `<div class="wrap duo"><div><p class="muted">No total</p><p class="hero-s num">${esc(money(bal.total))}</p>
       <div class="actions"><button class="btn" data-act="new" data-type="transferencia">${ic('swap')}Transferir</button><button class="btn" data-act="new" data-type="acerto">${ic('scale')}Acertar saldo</button><button class="btn" data-act="new-acc">${ic('plus')}Nova conta</button></div></div><div>
-      ${grp(of('dia'), 'Dia a dia', bal.dia)}
+      ${grp(of('dia'), 'Dia a dia', bal.dia - debt)}
+      ${grp(of('cartao'), 'Cartões de crédito', debt)}
       ${grp(of('invest'), 'Poupança e investimento', bal.invest, `<div class="actions"><button class="btn" data-act="go" data-v="investimentos">${ic('trend')}Ver investimentos</button><button class="btn" data-act="inv-update">${ic('edit')}Atualizar valores</button></div>`)}
       ${grp(s.accounts.filter(a => a.archived), 'Arquivadas')}
       </div></div>`;
+  }
+  /** Próximo pagamento e o que resta do limite de um cartão de crédito. */
+  function cardFacts(a, card) {
+    const s = S(), pay = C.cardNext(s, card, T()), free = card.limit ? card.limit + C.balances(s, T())[a.id] : null;
+    const close = pay.close >= T() ? `O extrato fecha a ${longDay(pay.close)}: até lá, este valor ainda muda com o que gastares.` : `O extrato fechou a ${longDay(pay.close)}: o que gastares agora só se paga no mês seguinte.`;
+    return `<div class="stats two"><div><span>A pagar</span><b class="num">${esc(money(pay.amount))}</b><span class="delta">${esc(dayMonth(pay.date) + ', ' + accName(card.payFrom))}</span></div>
+      ${free == null ? '' : `<div><span>${free < 0 ? 'Acima do limite' : 'Livre no cartão'}</span><b class="num${free < 0 ? ' neg' : ''}">${esc(money(Math.abs(free)))}</b><span class="delta">limite ${esc(money(card.limit))}</span></div>`}</div>
+      <p class="muted small">${esc(close)}${card.payPct < 100 ? ` Pagas ${card.payPct}% e o resto continua em dívida. A app não calcula os juros.` : ''}</p>`;
+  }
+  /** Pagar o cartão antes do dia. Se já há um pagamento por confirmar, abre esse, para não pagares duas vezes. */
+  function payCard(id) {
+    const s = S(), card = cardOf(id), pend = s.movements.find(m => m.status === 'pendente' && m.type === 'transferencia' && m.toAccountId === id);
+    if (pend) { openMov({ id: pend.id }); return; }
+    const v = C.cardNext(s, card, T()).amount || Math.max(0, -C.balances(s, T())[id]);
+    openMov({ type: 'transferencia', preset: { accountId: card.payFrom, toAccountId: id, autoAcc: false, amount: v ? C.moneyInput(v) : '' } });
   }
   function vConta(a) {
     const s = S(), main = C.mainAccount(s);
     const list = s.movements.filter(m => m.accountId === a.id || m.toAccountId === a.id).sort(byDateDesc);
     const ir = a.group === 'invest' ? C.investmentSummary(s, T()).rows.find(r => r.account.id === a.id) : null;
+    const card = cardOf(a.id);
     return `<div class="wrap duo"><div>${balBlock(a)}
+      ${card ? cardFacts(a, card) : ''}
       ${ir ? `<p class="muted">Capital investido ${esc(money(ir.capital))}, ganho <b class="${ir.gain > 0 ? 'pos' : ir.gain < 0 ? 'neg' : ''}">${esc(money(ir.gain, { sign: true }) + (ir.pct != null ? ' (' + C.formatPct(ir.pct, 1) + ')' : ''))}</b></p>` : ''}
-      <div class="actions">${a.group === 'invest' ? `<button class="btn" data-act="inv-update">${ic('trend')}Atualizar valor</button>` : `<button class="btn" data-act="new" data-type="acerto" data-acc="${esc(a.id)}">${ic('scale')}Acertar saldo</button>`}<button class="btn" data-act="new" data-type="transferencia" data-acc="${esc(a.id)}">${ic('swap')}Transferir</button><button class="btn" data-act="edit-acc" data-id="${esc(a.id)}">${ic('edit')}Editar</button>${a.group === 'dia' && !a.archived && main && main.id !== a.id ? `<button class="btn" data-act="set-main" data-id="${esc(a.id)}">${ic('home')}Abrir o caderno nesta conta</button>` : ''}</div>
+      <div class="actions">${card ? `<button class="btn" data-act="pay-card" data-id="${esc(a.id)}">${ic('swap')}Pagar</button>` : ''}${a.group === 'invest' ? `<button class="btn" data-act="inv-update">${ic('trend')}Atualizar valor</button>` : `<button class="btn" data-act="new" data-type="acerto" data-acc="${esc(a.id)}">${ic('scale')}Acertar ${card ? 'dívida' : 'saldo'}</button>`}${card ? '' : `<button class="btn" data-act="new" data-type="transferencia" data-acc="${esc(a.id)}">${ic('swap')}Transferir</button>`}<button class="btn" data-act="edit-acc" data-id="${esc(a.id)}">${ic('edit')}Editar</button>${a.group === 'dia' && !card && !a.archived && main && main.id !== a.id ? `<button class="btn" data-act="set-main" data-id="${esc(a.id)}">${ic('home')}Abrir o caderno nesta conta</button>` : ''}</div>
       ${a.group === 'invest' ? accPositions(a) : ''}
       </div><section class="sec"><h2>Movimentos</h2>${list.length ? movPage(list, a.id) : empty('Esta conta ainda não tem movimentos.')}</section></div>`;
   }
@@ -812,7 +836,7 @@
     const accOpts = liveAccounts(st.defaultAccount).map(a => `<option value="${esc(a.id)}" ${st.defaultAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
     const [, label, text] = syncInfo();
     return `<div class="wrap cols">
-      <section class="sec"><h2>Conta principal</h2><label class="fld"><span>É a que aparece quando abres o caderno</span><select class="in" data-chg="mainacc">${s.accounts.filter(a => !a.archived).map(a => `<option value="${esc(a.id)}" ${a === C.mainAccount(s) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></section>
+      <section class="sec"><h2>Conta principal</h2><label class="fld"><span>É a que aparece quando abres o caderno</span><select class="in" data-chg="mainacc">${s.accounts.filter(a => !a.archived && !cardOf(a.id)).map(a => `<option value="${esc(a.id)}" ${a === C.mainAccount(s) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></section>
       <section class="sec"><h2>Aspeto</h2><div class="chips seg">${[['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']].map(([v, l]) => `<button class="chip" data-act="theme" data-v="${v}" aria-pressed="${st.theme === v}">${l}</button>`).join('')}</div><p class="muted small">Automático segue o modo do telemóvel ou do computador.</p></section>
       <section class="sec"><h2>Registo rápido</h2><label class="fld"><span>Conta pré-escolhida</span><select class="in" data-chg="defacc"><option value="auto" ${st.defaultAccount === 'auto' ? 'selected' : ''}>Automática, a que usas mais</option>${accOpts}</select></label>
         <label class="fld"><span>Aviso de orçamento a partir de</span><select class="in" data-chg="warnpct">${[70, 75, 80, 85, 90].map(v => `<option value="${v}" ${st.budgetWarnPct === v ? 'selected' : ''}>${v}% do limite</option>`).join('')}</select></label></section>
@@ -946,7 +970,7 @@
       id: m.id, status: m.status, amount: m.amount == null || m.type === 'acerto' ? '' : C.moneyInput(Math.abs(m.amount)), date: m.date,
       accountId: m.accountId, toAccountId: m.toAccountId, categoryId: m.categoryId, subId: m.subId, place: m.place, note: m.note,
       paidBy: !!m.paidByFriendId, paidByFriendId: m.paidByFriendId, friendId: m.friendId, debtType: m.debtType || 'emprestei',
-      target: m.target != null ? C.moneyInput(m.target) : '', autoAcc: false, autoCat: false, linkedId: m.linkedId, recurringId: m.recurringId,
+      target: m.target != null ? C.moneyInput(m.target * owes(m.accountId) || 0) : '', autoAcc: false, autoCat: false, linkedId: m.linkedId, recurringId: m.recurringId,
       subscriptionId: m.subscriptionId, createdAt: m.createdAt, allCats: false,
     });
     if (m.splits.length) {
@@ -960,6 +984,8 @@
     if (m.fxCurrency) { d.fxOn = true; d.fxCur = m.fxCurrency; d.fxAmt = C.moneyInput(m.fxAmount); d.fxRateStr = fmtRate(C.fxRate(m.fxAmount, m.amount)); }
     return d;
   }
+  /** Num cartão de crédito escreve-se quanto se deve (120,00) e guarda-se o saldo (−120,00). */
+  const owes = id => (cardOf(id) ? -1 : 1);
   function nonMealDefault() { return C.defaultAccountFor(S(), 'despesa', T(), { excludeMeal: true }); }
   function fixAccounts(d) {
     const s = S();
@@ -1059,7 +1085,7 @@
         break;
       case 'transferencia': {
         const f = acc(d.accountId), t = acc(d.toAccountId);
-        const hint = f && t && f.group === 'dia' && t.group === 'invest' ? 'Conta como <b>investido</b>, não como despesa.' : f && t && f.group === 'invest' && t.group === 'dia' ? 'Dinheiro que sai do investimento. Não conta como receita.' : 'Passa dinheiro entre as tuas contas. Não conta como despesa nem receita.';
+        const hint = f && t && f.group === 'dia' && t.group === 'invest' ? 'Conta como <b>investido</b>, não como despesa.' : f && t && f.group === 'invest' && t.group === 'dia' ? 'Dinheiro que sai do investimento. Não conta como receita.' : t && cardOf(t.id) ? 'Paga o cartão. Não conta como despesa, porque as compras já contaram.' : 'Passa dinheiro entre as tuas contas. Não conta como despesa nem receita.';
         const fromBal = f ? C.balances(S(), null, d.id)[f.id] : 0;
         h = `${accChips('f-from', d.accountId, 'De')}
           <div class="chips tr-tools"><button class="chip" data-act="f-swap">${ic('swap')}Trocar origem e destino</button>${fromBal > 0 ? `<button class="chip" data-act="f-all">Todo o saldo: <span class="num">${esc(money(fromBal))}</span></button>` : ''}</div>
@@ -1072,7 +1098,7 @@
           <div class="fld"><span>Amigo</span>${friendChips('f-friend', d.friendId ? [d.friendId] : [])}</div>${C.OLD_DEBTS.includes(d.debtType) ? '' : accChips('f-acc', d.accountId, 'Conta')}${dateBlock(d)}${note}`;
         break;
       case 'acerto':
-        h = `${accChips('f-acc', d.accountId, 'Conta')}<label class="fld"><span>Saldo real nesta conta</span><input class="in big num" id="f-target" inputmode="decimal" autocomplete="off" data-inp="f-target" value="${esc(d.target)}" placeholder="0,00"></label><p class="hint" id="f-acerto"></p>${dateBlock(d)}${note}`;
+        h = `${accChips('f-acc', d.accountId, 'Conta')}<label class="fld"><span>${cardOf(d.accountId) ? 'Quanto deves neste cartão' : 'Saldo real nesta conta'}</span><input class="in big num" id="f-target" inputmode="decimal" autocomplete="off" data-inp="f-target" value="${esc(d.target)}" placeholder="0,00"></label><p class="hint" id="f-acerto"></p>${dateBlock(d)}${note}`;
         break;
     }
     return h;
@@ -1199,7 +1225,7 @@
         m.accountId = d.accountId;
         const target = C.parseMoney(d.target);
         if (target == null) bad.push(d.target.trim() ? 'O saldo real não é válido. Escreve, por exemplo, 35,40.' : 'Indica o saldo real da conta.');
-        else { const cur = C.balances(s, d.date, d.id)[d.accountId] || 0; m.target = target; m.amount = target - cur; }
+        else { const cur = C.balances(s, d.date, d.id)[d.accountId] || 0; m.target = target * owes(d.accountId) || 0; m.amount = m.target - cur; }
         break;
       }
     }
@@ -1278,18 +1304,18 @@
           else {
             const b = C.balances(S(), null, d.id);
             const fa = b[f.id] - amount, ta = b[t.id] + amount;
-            el.innerHTML = `<span>Depois da transferência</span><span class="aft-row"><span>${esc(f.name)}</span><b class="num ${fa < 0 ? 'neg' : ''}">${esc(money(fa))}</b></span><span class="aft-row"><span>${esc(t.name)}</span><b class="num">${esc(money(ta))}</b></span>${fa < 0 ? `<span class="hint warn">${ic('alert')}${esc(f.name)} fica com saldo negativo.</span>` : ''}`;
+            el.innerHTML = `<span>Depois da transferência</span><span class="aft-row"><span>${esc(f.name)}</span><b class="num ${fa < 0 ? 'neg' : ''}">${esc(money(fa))}</b></span><span class="aft-row"><span>${esc(t.name)}</span><b class="num">${esc(money(ta))}</b></span>${fa < 0 && !cardOf(f.id) ? `<span class="hint warn">${ic('alert')}${esc(f.name)} fica com saldo negativo.</span>` : ''}`;
           }
         }
       }
       if (d.type === 'acerto') {
         const el = sh.el.querySelector('#f-acerto');
         if (!el) return;
-        const cur = C.balances(S(), d.date, d.id)[d.accountId] || 0;
+        const k = owes(d.accountId), cur = (C.balances(S(), d.date, d.id)[d.accountId] || 0) * k;
         const target = C.parseMoney(d.target);
         const a = acc(d.accountId);
-        let txt = `Na app, a ${C.formatDate(d.date)}, esta conta tem ${money(cur)}.`;
-        if (target != null) txt += target === cur ? ' Está certo, não há nada a acertar.' : ` O acerto será de ${money(target - cur, { sign: true })}.`;
+        let txt = `Na app, a ${C.formatDate(d.date)}, ${k < 0 ? 'deves ' + money(cur) + ' neste cartão' : 'esta conta tem ' + money(cur)}.`;
+        if (target != null) txt += target === cur ? ' Está certo, não há nada a acertar.' : ` O acerto ${k < 0 ? 'da dívida ' : ''}será de ${money(target - cur, { sign: true })}.`;
         if (a && a.group === 'invest') txt += ' Numa conta de investimento, o acerto regista a valorização (ou desvalorização) e não conta como receita.';
         else txt += ' O acerto não conta como despesa nem receita.';
         el.textContent = txt;
@@ -1475,7 +1501,7 @@
   async function skipPending(id, sh) {
     const m = S().movements.find(x => x.id === id);
     if (!m) return;
-    if (!(await ask({ title: 'Saltar desta vez?', html: `<b>${esc(m.place || catLabel(m.categoryId))}</b> de ${esc(C.formatDate(m.date))} não entra no caderno. As próximas vezes continuam marcadas.`, ok: 'Saltar', danger: true }))) return;
+    if (!(await ask({ title: 'Saltar desta vez?', html: `<b>${esc(m.place || movInfo(m).title)}</b> de ${esc(C.formatDate(m.date))} não entra no caderno. As próximas vezes continuam marcadas.`, ok: 'Saltar', danger: true }))) return;
     const inv = St.commit([{ coll: 'movements', id, value: null }]);
     if (sh) sh.close();
     toast('Saltado desta vez.', { undo: inv });
@@ -1489,54 +1515,86 @@
   }
   function openAccount(id) {
     const s = S();
-    const ex = id ? acc(id) : null;
+    const ex = id ? acc(id) : null, card = ex && cardOf(id);
     const d = ex ? Object.assign({}, ex, { initialStr: C.moneyInput(ex.initial), costStr: ex.costBasis != null ? C.moneyInput(ex.costBasis) : '', sinceStr: C.accountSince(s, ex) }) : { id: C.uid('acc'), name: '', emoji: '🏦', group: 'dia', initial: 0, initialStr: '', costStr: '', sinceStr: T(), order: Math.max(0, ...s.accounts.map(a => a.order)) + 1, archived: false, meal: false, ibans: [] };
-    const sh = sheet(ex ? 'Editar conta' : 'Nova conta');
-    const refs = ex ? C.accountRefs(s, ex.id) : { movements: 0, recurring: 0, subscriptions: 0 };
+    const payers = s.accounts.filter(a => a.id !== d.id && a.group === 'dia' && !a.meal && !cardOf(a.id) && (!a.archived || (card && a.id === card.payFrom)));
+    Object.assign(d, { limitStr: card && card.limit ? C.moneyInput(card.limit) : '', closeStr: card ? String(card.closeDay) : '', payStr: card ? String(card.payDay) : '', payFrom: card ? card.payFrom : (payers.find(a => a === C.mainAccount(s)) || payers[0] || {}).id, part: !!card && card.payPct < 100, pctStr: card && card.payPct < 100 ? String(card.payPct) : '' });
+    if (card) { d.group = 'cartao'; d.initialStr = C.moneyInput(-ex.initial || 0); }
+    const sh = sheet(ex ? card ? 'Editar cartão' : 'Editar conta' : 'Nova conta');
+    const refs = ex ? C.accountRefs(s, ex.id) : { movements: 0, recurring: 0, subscriptions: 0, cards: 0 };
+    const cardFields = () => `<div class="two-col"><label class="fld"><span>Fecha no dia</span><input class="in num" data-inp="a-close" inputmode="numeric" maxlength="2" value="${esc(d.closeStr)}" placeholder="Ex.: 20" autocomplete="off"></label>
+        <label class="fld"><span>Paga no dia</span><input class="in num" data-inp="a-pay" inputmode="numeric" maxlength="2" value="${esc(d.payStr)}" placeholder="Ex.: 10" autocomplete="off"></label></div>
+        <div class="two-col"><label class="fld"><span>Conta que paga</span><select class="in" data-chg="a-from">${payers.some(a => a.id === d.payFrom) ? '' : '<option value="">Escolher…</option>'}${payers.map(a => `<option value="${esc(a.id)}" ${a.id === d.payFrom ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+        <label class="fld"><span>Limite (opcional)</span><input class="in num" data-inp="a-limit" inputmode="decimal" value="${esc(d.limitStr)}" placeholder="0,00" autocomplete="off"></label></div>
+        <div class="fld"><span>Em cada mês pagas</span><div class="chips seg">${chip('a-part', '', 'Tudo', !d.part)}${chip('a-part', '1', 'Uma parte', d.part)}</div></div>
+        ${d.part ? `<label class="fld"><span>Percentagem da dívida</span><input class="in num" data-inp="a-pct" inputmode="numeric" maxlength="2" value="${esc(d.pctStr)}" placeholder="Ex.: 10" autocomplete="off"></label><p class="hint">O resto continua em dívida. A app não calcula os juros: no dia, corrige o valor pelo que o banco cobrar.</p>` : ''}`;
     const paint = () => {
       sh.body(`<div id="a-err" class="ferr" role="alert"></div>
         <label class="fld"><span>Nome</span><input class="in" id="a-name" data-inp="a-name" value="${esc(d.name)}" maxlength="60" placeholder="Ex.: Millennium"></label>
         <div class="fld"><span>Ícone</span>${emojiPick('a-em', ACC_EMOJIS, d.emoji)}</div>
-        <div class="fld"><span>Grupo</span><div class="chips seg">${chip('a-group', 'dia', 'Dia a dia', d.group === 'dia')}${chip('a-group', 'invest', 'Investimento', d.group === 'invest')}</div></div>
-        <div class="two-col"><label class="fld"><span>Saldo inicial</span><input class="in num" data-inp="a-initial" inputmode="decimal" value="${esc(d.initialStr)}" placeholder="0,00" autocomplete="off"></label>
+        <div class="fld"><span>Grupo</span><div class="chips pers">${chip('a-group', 'dia', 'Dia a dia', d.group === 'dia')}${chip('a-group', 'invest', 'Investimento', d.group === 'invest')}${chip('a-group', 'cartao', 'Cartão de crédito', d.group === 'cartao')}</div>${d.group === 'cartao' ? '<p class="hint">Cada compra conta nos Gastos no dia em que a fazes. O pagamento ao banco é só uma transferência.</p>' : ''}</div>
+        ${d.group === 'cartao' ? cardFields() : ''}
+        <div class="two-col"><label class="fld"><span>${d.group === 'cartao' ? 'Quanto deves' : 'Saldo inicial'}</span><input class="in num" data-inp="a-initial" inputmode="decimal" value="${esc(d.initialStr)}" placeholder="0,00" autocomplete="off"></label>
         <label class="fld"><span>Em</span><input type="date" class="in" data-inp="a-since" value="${esc(d.sinceStr)}"></label></div>
-        <p class="muted small">Movimentos anteriores a esta data contam nos Gastos, mas não mexem no saldo (já estão dentro dele).</p>
-        ${d.group === 'invest' ? `<label class="fld"><span>Capital investido até essa data (opcional)</span><input class="in num" data-inp="a-cost" inputmode="decimal" value="${esc(d.costStr)}" placeholder="Igual ao saldo inicial" autocomplete="off"></label><p class="muted small">Se o saldo inicial já tinha ganhos, indica quanto lá puseste: é a base para calcular a rentabilidade.</p>` : `<button class="toggle" data-act="a-meal" aria-pressed="${d.meal}"><span class="sw"></span>É um cartão refeição (sugerido em Alimentação e Restauração)</button>`}
+        <p class="muted small">Movimentos anteriores a esta data contam nos Gastos, mas não mexem ${d.group === 'cartao' ? 'na dívida (já estão dentro dela)' : 'no saldo (já estão dentro dele)'}.</p>
+        ${d.group === 'cartao' ? '' : d.group === 'invest' ? `<label class="fld"><span>Capital investido até essa data (opcional)</span><input class="in num" data-inp="a-cost" inputmode="decimal" value="${esc(d.costStr)}" placeholder="Igual ao saldo inicial" autocomplete="off"></label><p class="muted small">Se o saldo inicial já tinha ganhos, indica quanto lá puseste: é a base para calcular a rentabilidade.</p>` : `<button class="toggle" data-act="a-meal" aria-pressed="${d.meal}"><span class="sw"></span>É um cartão refeição (sugerido em Alimentação e Restauração)</button>`}
         ${ex ? `<button class="toggle" data-act="a-arch" aria-pressed="${d.archived}"><span class="sw"></span>Arquivada (deixa de aparecer no registo)</button>` : ''}
         ${ex ? `<p class="muted small">${refs.movements ? plural(refs.movements, 'movimento usa', 'movimentos usam') + ' esta conta: em vez de a apagar, podes arquivá-la.' : 'Sem movimentos: podes apagá-la.'}</p>` : ''}`);
-      sh.foot(`${ex && !refs.movements && !refs.recurring && !refs.subscriptions ? `<button class="btn danger" data-act="a-del" aria-label="Apagar conta">${ic('trash')}</button>` : ''}<button class="btn pri" data-act="a-save">Guardar</button>`);
+      sh.foot(`${ex && !refs.movements && !refs.recurring && !refs.subscriptions && !refs.cards ? `<button class="btn danger" data-act="a-del" aria-label="Apagar conta">${ic('trash')}</button>` : ''}<button class="btn pri" data-act="a-save">Guardar</button>`);
     };
     sh.on({
-      'a-group': el => { d.group = el.dataset.v; paint(); },
+      'a-group': el => {
+        const was = d.group, v = C.parseMoney(d.initialStr);
+        d.group = el.dataset.v;
+        // uma conta que já existe muda de sinal: o saldo de −50 é uma dívida de 50
+        if (ex && v && (was === 'cartao') !== (d.group === 'cartao')) d.initialStr = C.moneyInput(-v);
+        if (d.group === 'cartao' && d.emoji === '🏦') d.emoji = '💳';
+        paint();
+      },
+      'a-part': el => { d.part = !!el.dataset.v; paint(); },
       'a-meal': () => { d.meal = !d.meal; paint(); },
       'a-arch': () => { d.archived = !d.archived; paint(); },
       'a-save': () => {
         const initial = d.initialStr.trim() === '' ? 0 : C.parseMoney(d.initialStr);
         const costBasis = d.group === 'invest' && d.costStr.trim() !== '' ? C.parseMoney(d.costStr) : null;
-        const errs = [];
+        const isCard = d.group === 'cartao', errs = [];
+        const day = t => (/^\d{1,2}$/.test(t.trim()) && +t >= 1 && +t <= 31 ? +t : null);
+        const closeDay = day(d.closeStr), payDay = day(d.payStr), limit = d.limitStr.trim() === '' ? null : C.parseMoney(d.limitStr), payPct = d.part ? +d.pctStr : 100;
         if (d.group === 'invest' && d.costStr.trim() !== '' && (costBasis == null || costBasis < 0)) errs.push('O capital investido não é válido. Escreve, por exemplo, 900,00, ou deixa vazio.');
         if (!d.name.trim()) errs.push('Dá um nome à conta.');
-        if (initial == null) errs.push('O saldo inicial não é válido. Escreve, por exemplo, 120,50.');
+        if (initial == null) errs.push((isCard ? 'O que deves' : 'O saldo inicial') + ' não é válido. Escreve, por exemplo, 120,50.');
+        if (isCard) {
+          if (!closeDay || !payDay) errs.push('Indica em que dia fecha o extrato e em que dia pagas, de 1 a 31. Vêm no extrato do cartão.');
+          if (!payers.some(a => a.id === d.payFrom)) errs.push('Escolhe a conta que paga o cartão.');
+          if (d.limitStr.trim() !== '' && !(limit > 0)) errs.push('O limite não é válido. Escreve, por exemplo, 1500, ou deixa vazio.');
+          if (!(Number.isInteger(payPct) && payPct >= 1 && payPct <= 100)) errs.push('Indica a percentagem que pagas, de 1 a 99.');
+        }
         if (S().accounts.some(a => a.id !== d.id && a.name.trim().toLowerCase() === d.name.trim().toLowerCase())) errs.push('Já tens uma conta com este nome.');
         if (errs.length) { sh.el.querySelector('#a-err').innerHTML = `${ic('alert')}<ul>${errs.map(e => `<li>${esc(e)}</li>`).join('')}</ul>`; return; }
         if (!C.isISODate(d.sinceStr)) errs.push('Escolhe a data do saldo inicial.');
         if (errs.length) { sh.el.querySelector('#a-err').innerHTML = `${ic('alert')}<ul>${errs.map(e => `<li>${esc(e)}</li>`).join('')}</ul>`; return; }
         const since = d.sinceStr === S().settings.startDate ? null : d.sinceStr;
-        const value = { id: d.id, name: d.name.trim(), emoji: d.emoji.trim(), group: d.group, initial, costBasis, since, ibans: d.ibans || [], order: d.order, archived: d.archived, meal: d.group === 'invest' ? false : d.meal, updatedAt: now() };
-        const inv = St.commit([{ coll: 'accounts', id: d.id, value }]);
+        const value = { id: d.id, name: d.name.trim(), emoji: d.emoji.trim(), group: isCard ? 'dia' : d.group, initial: isCard ? -initial || 0 : initial, costBasis, since, ibans: d.ibans || [], order: d.order, archived: d.archived, meal: d.group === 'dia' && d.meal, updatedAt: now() };
+        const changes = [{ coll: 'accounts', id: d.id, value }];
+        if (isCard) changes.push({ coll: 'cards', id: d.id, value: { id: d.id, limit, closeDay, payDay, payFrom: d.payFrom, payPct, updatedAt: now(),
+          nextDate: card && card.payDay === payDay ? card.nextDate : C.firstOccurrence(C.addDays(T(), 1), { period: 'mensal', day: payDay }) } });
+        else if (card) changes.push({ coll: 'cards', id: d.id, value: null });
+        const inv = St.commit(changes);
         sh.close();
-        toast(ex ? 'Conta atualizada.' : 'Conta criada.', { undo: inv });
+        toast(isCard ? (ex ? 'Cartão atualizado.' : 'Cartão criado.') : ex ? 'Conta atualizada.' : 'Conta criada.', { undo: inv });
       },
       'a-del': async () => {
         if (!(await ask({ title: 'Apagar esta conta?', html: `<b>${esc(ex.name)}</b> não tem movimentos e vai ser apagada.`, ok: 'Apagar', danger: true }))) return;
-        const inv = St.commit([{ coll: 'accounts', id: ex.id, value: null }]);
+        const inv = St.commit([{ coll: 'accounts', id: ex.id, value: null }].concat(card ? { coll: 'cards', id: ex.id, value: null } : []));
         sh.close();
         if (ui.accId === ex.id) { ui.accId = null; render(true); }
         toast('Conta apagada.', { undo: inv });
       },
     });
     sh.on({ 'a-em': el => { d.emoji = el.dataset.v; paint(); } });
-    sh.onInp({ 'a-name': el => { d.name = el.value; }, 'a-initial': el => { d.initialStr = el.value; }, 'a-cost': el => { d.costStr = el.value; }, 'a-since': el => { d.sinceStr = el.value; } });
+    sh.onInp({ 'a-name': el => { d.name = el.value; }, 'a-initial': el => { d.initialStr = el.value; }, 'a-cost': el => { d.costStr = el.value; }, 'a-since': el => { d.sinceStr = el.value; },
+      'a-close': el => { d.closeStr = el.value; }, 'a-pay': el => { d.payStr = el.value; }, 'a-limit': el => { d.limitStr = el.value; }, 'a-pct': el => { d.pctStr = el.value; } });
+    sh.onChg({ 'a-from': el => { d.payFrom = el.value; } });
     paint();
     if (!ex) { const n = sh.el.querySelector('#a-name'); if (n) n.focus({ preventScroll: true }); }
   }
@@ -2985,6 +3043,7 @@
     rk: el => { const k = el.dataset.id; ui.open[k] = !ui.open[k]; renderMain(false); },
     'open-acc': el => { closeAll(); ui.shown = 0; ui.accId = el.dataset.id; if (ui.view !== 'contas') go('contas'); else render(true); },
     'back-acc': () => { fresh(''); render(true); },
+    'pay-card': el => payCard(el.dataset.id),
     'edit-acc': el => openAccount(el.dataset.id),
     'new-acc': () => openAccount(null),
     'open-friend': el => openFriend(el.dataset.id),
