@@ -1,6 +1,6 @@
 /* Guarda a app no dispositivo para abrir sem internet. Os dados não passam por aqui. */
 // Muda este nome sempre que publicares (testes/versao.js diz qual): é o que faz os dispositivos irem buscar a versão nova.
-const CACHE = 'caderno-f7dd8c94f45b';
+const CACHE = 'caderno-45db06f39ff1';
 const FILES = ["./","app.css","config.js","core.js","icone-180.png","icone-192.png","icone-512.png","importer.js","letras/instrument-sans-latin-400-normal.woff2","letras/instrument-sans-latin-500-normal.woff2","letras/instrument-sans-latin-700-normal.woff2","letras/instrument-sans-latin-ext-400-normal.woff2","letras/instrument-sans-latin-ext-500-normal.woff2","letras/instrument-sans-latin-ext-700-normal.woff2","letras/schibsted-grotesk-latin-700-normal.woff2","letras/schibsted-grotesk-latin-ext-700-normal.woff2","lib/pdf.min.js","lib/pdf.worker.min.js","lib/supabase.js","manifest.webmanifest","nuvem.js","privacidade.html","privacidade.js","store.js","ui.js"];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('caderno-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

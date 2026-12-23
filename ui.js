@@ -413,10 +413,10 @@
     if (!a) return `<div class="wrap">${empty('Ainda não tens contas.', `<button class="btn pri" data-act="new-acc">${ic('plus')}Nova conta</button>`)}</div>`;
     const todo = syncNotice() + backupNotice() + welcomeNotice() + recurringNotice();
     const next = forecast(a).next.filter(x => x.date > T()).slice(0, 3);
-    const recent = s.movements.filter(m => m.status === 'ok' && m.date <= T() && (m.accountId === a.id || m.toAccountId === a.id)).sort(byDateDesc).slice(0, 5);
+    const recent = s.movements.filter(m => m.status === 'ok' && m.date <= T()).sort(byDateDesc).slice(0, 5);
     return `<div class="wrap">${balBlock(a, 'phone')}
-      <section class="sec"><h2>Últimos movimentos ${recent.length ? `<button class="link" data-act="acc-movs" data-id="${esc(a.id)}">Ver tudo</button>` : ''}</h2>
-        ${recent.length ? `<div class="rows">${recent.map(m => movRow(m, a.id, true)).join('')}</div>` : empty('Ainda não registaste nada nesta conta.', `<button class="btn pri" data-act="new">${ic('plus')}Registar movimento</button>`)}</section>
+      <section class="sec"><h2>Últimos movimentos ${recent.length ? `<button class="link" data-act="go" data-v="movimentos">Ver tudo</button>` : ''}</h2>
+        ${recent.length ? `<div class="rows">${recent.map(m => movRow(m, null, true)).join('')}</div>` : empty('Ainda não registaste nada.', `<button class="btn pri" data-act="new">${ic('plus')}Registar movimento</button>`)}</section>
       <section class="sec"><h2>A seguir <button class="link" data-act="plan" data-v="previsao">Ver tudo</button></h2>${next.length ? `<div class="rows">${next.map(x => planRow(x, a.id)).join('')}</div>` : `<p class="muted">Nada marcado nesta conta até ${esc(longDay(C.addDays(T(), AHEAD)))}. Junta as subscrições e contas fixas em Planear.</p>`}</section>
       ${pendingNotice()}
       ${todo ? `<section class="sec todo"><h2>Para tratar</h2>${todo}</section>` : ''}</div>`;
@@ -2938,7 +2938,6 @@
     'g-acc': el => { ui.gAcc = ui.gAcc === el.dataset.id ? '' : el.dataset.id; renderMain(false); },
     'show-more': () => { ui.shown += PAGE; renderMain(false); },
     'clear-f': () => { clearFilters(); renderMain(false); },
-    'acc-movs': el => { clearFilters(); ui.facc = el.dataset.id; go('movimentos'); },
     'set-main': el => setMain(el.dataset.id),
     'new-version': () => {
       // Sem cópia local, recarregar perdia o que ainda não chegou à nuvem.
