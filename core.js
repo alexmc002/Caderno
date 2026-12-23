@@ -4,7 +4,7 @@
   'use strict';
 
   const VERSION = 1;
-  const COLLS = ['accounts', 'categories', 'friends', 'rules', 'budgets', 'recurring', 'subscriptions', 'tags', 'positions', 'movements'];
+  const COLLS = ['accounts', 'categories', 'friends', 'rules', 'budgets', 'recurring', 'subscriptions', 'tags', 'positions', 'cards', 'movements'];
   const META_COLLS = COLLS.filter(c => c !== 'movements');
   const TYPES = ['despesa', 'receita', 'transferencia', 'reembolso', 'divida', 'acerto'];
   const DEBT_TYPES = ['emprestei', 'devolveram', 'pedi', 'devolvi', 'jamedevia', 'jalhedevia'];
@@ -235,6 +235,15 @@
       updatedAt: toInt(a.updatedAt, 0),
     };
   }
+  /** Condições de um cartão de crédito (o id é o da conta). Ficam fora da conta porque uma versão antiga da app as apagava ao regravá-la; para ela o cartão é só uma conta com saldo negativo. */
+  function normCard(c) {
+    if (!c || typeof c !== 'object' || !c.id) return null;
+    const limit = toInt(c.limit, null);
+    return {
+      id: String(c.id), limit: limit > 0 ? limit : null, closeDay: clamp(toInt(c.closeDay, 20), 1, 31), payDay: clamp(toInt(c.payDay, 10), 1, 31),
+      payFrom: idOrNull(c.payFrom), payPct: clamp(toInt(c.payPct, 100), 1, 100), nextDate: isISODate(c.nextDate) ? c.nextDate : null, updatedAt: toInt(c.updatedAt, 0),
+    };
+  }
   function normCategory(c) {
     if (!c || typeof c !== 'object' || !c.id) return null;
     const subs = [], seen = new Set();
@@ -354,7 +363,7 @@
       createdAt: toInt(m.createdAt, 0), updatedAt: toInt(m.updatedAt, 0),
     };
   }
-  const NORM = { accounts: normAccount, categories: normCategory, friends: normFriend, rules: normRule, budgets: normBudget, recurring: normRecurring, subscriptions: normSubscription, tags: normTag, positions: normPosition, movements: normMovement };
+  const NORM = { accounts: normAccount, categories: normCategory, friends: normFriend, rules: normRule, budgets: normBudget, recurring: normRecurring, subscriptions: normSubscription, tags: normTag, positions: normPosition, cards: normCard, movements: normMovement };
 
   /** Aceita listas ou mapas por id; ignora entradas vazias; nunca inventa dados. */
   function normalizeState(raw) {
@@ -435,6 +444,7 @@
     s.subscriptions = [];
     s.tags = [];
     s.positions = [];
+    s.cards = [];
     s.movements = [];
     return s;
   }
@@ -810,6 +820,39 @@
     });
   }
 
+  // ---------------------------------------------------------------- cartões de crédito
+  // Um cartão é uma conta do dia a dia com saldo negativo: a compra é o gasto e o pagamento é uma transferência para ele.
+  /** As condições do cartão, ou null se a conta não for um cartão. */
+  function cardOf(state, id) {
+    const a = state.accounts.find(x => x.id === id);
+    return (a && a.group === 'dia' && state.cards.find(c => c.id === id)) || null;
+  }
+  const cardRule = c => ({ period: 'mensal', day: c.payDay });
+  /** Fecho do extrato que se paga em `date`: o último dia de fecho antes dessa data. */
+  function cardClose(card, date) {
+    const k = monthKey(date), d = occurrenceInMonth(k, card.closeDay);
+    return d < date ? d : occurrenceInMonth(addMonths(k, -1), card.closeDay);
+  }
+  /** Quanto o banco cobra em `date`: a parte combinada do que devias no fecho, menos o que já pagaste desde então, e nunca mais do que deves.
+      O que está por confirmar conta como confirmado. `more` são movimentos que ainda não estão no caderno. */
+  function cardPayment(state, card, date, more) {
+    const a = state.accounts.find(x => x.id === card.id), since = accountSince(state, a), close = cardClose(card, date);
+    let owed = -a.initial, closed = -a.initial, paid = 0;
+    for (const m of state.movements.concat(more || [])) {
+      if (m.date > date || m.date < since) continue;
+      const v = deltaIn(Object.assign({}, m, { status: 'ok' }), a.id);
+      owed -= v;
+      if (m.date <= close) closed -= v; else if (m.type === 'transferencia') paid += v;
+    }
+    return Math.max(0, Math.min(owed, Math.round(closed * card.payPct / 100) - paid));
+  }
+  /** Próximo pagamento do cartão, já com o que está marcado até lá: { date, close, amount }. */
+  function cardNext(state, card, today) {
+    const date = card.nextDate > today ? card.nextDate : firstOccurrence(addDays(today, 1), cardRule(card));
+    const x = upcoming(state, today, date).find(u => u.cardId === card.id && u.date === date);
+    return { date, close: cardClose(card, date), amount: x ? x.m.amount : 0 };
+  }
+
   // ---------------------------------------------------------------- subscrições e recorrentes
   function subscriptionTotals(state) {
     let annual = 0, count = 0;
@@ -836,7 +879,7 @@
     }
     return firstOccurrence(from, rule);
   }
-  /** Lança o que já chegou ao dia: subscrições (confirmadas, a não ser que peças para confirmar; noutra moeda, por confirmar e sem valor em euros) e recorrentes (por confirmar, a não ser que digas que não).
+  /** Lança o que já chegou ao dia: pagamentos de cartão (por confirmar, porque o banco pode juntar juros ou acertos), subscrições (confirmadas, a não ser que peças para confirmar; noutra moeda, por confirmar e sem valor em euros) e recorrentes (por confirmar, a não ser que digas que não).
       Os ids são fixos (s_<id>_<data>), por isso nunca há duplicados, mesmo com dois dispositivos. */
   function generateDue(state, today, now, deletedIds) {
     const changes = [];
@@ -870,16 +913,28 @@
       }
       if (moved) changes.push({ coll: 'recurring', id: r.id, value: Object.assign({}, r, { nextDate: next, updatedAt: now }) });
     }
+    // no fim, para o extrato já contar com as subscrições que acabaram de ser lançadas no cartão
+    for (const c of state.cards) {
+      if (!c.nextDate || c.nextDate > today || !cardOf(state, c.id)) continue;
+      let next = c.nextDate, guard = 0;
+      while (next <= today && guard++ < 120) {
+        const id = 'c_' + c.id + '_' + next;
+        const amount = exists.has(id) || gone.has(id) ? 0 : cardPayment(state, c, next, changes.filter(x => x.coll === 'movements').map(x => x.value));
+        if (amount) changes.push({ coll: 'movements', id, value: normMovement({ id, type: 'transferencia', status: 'pendente', date: next, accountId: c.payFrom, toAccountId: c.id, amount, createdAt: now, updatedAt: now }) });
+        next = nextOccurrence(next, cardRule(c));
+      }
+      changes.push({ coll: 'cards', id: c.id, value: Object.assign({}, c, { nextDate: next, updatedAt: now }) });
+    }
     return changes;
   }
 
   // ---------------------------------------------------------------- previsão
-  /** A conta que abre a app: a escolhida nas Definições ou, se já não existir, a primeira do dia a dia. */
+  /** A conta que abre a app: a escolhida nas Definições ou, se já não existir, a primeira do dia a dia. Nunca um cartão de crédito, a não ser que não haja mais nada. */
   function mainAccount(state) {
-    const live = state.accounts.filter(a => !a.archived);
+    const all = state.accounts.filter(a => !a.archived), own = all.filter(a => !cardOf(state, a.id)), live = own.length ? own : all;
     return live.find(a => a.id === state.settings.fallbackAccount) || live.find(a => a.group === 'dia') || live[0] || null;
   }
-  /** O que está marcado até `end`: por confirmar, movimentos com data futura e tudo o que se repete.
+  /** O que está marcado até `end`: por confirmar, movimentos com data futura, tudo o que se repete e os pagamentos dos cartões.
       Cada linha traz o movimento que vai nascer (`m`), já a contar para o saldo; sem valor definido, m.amount é null. */
   function upcoming(state, today, end) {
     const out = [];
@@ -894,6 +949,13 @@
     };
     for (const s of state.subscriptions) if (s.status === 'ativa') repeat(s, true);
     for (const r of state.recurring) if (r.active && r.day) repeat(r, false);
+    for (const c of state.cards) {
+      if (!cardOf(state, c.id)) continue;
+      for (let d = c.nextDate; d && d <= end; d = nextOccurrence(d, cardRule(c))) {
+        const amount = d > today && cardPayment(state, c, d, out.filter(x => !x.movementId).map(x => x.m));
+        if (amount) add({ id: c.id + '_' + d, type: 'transferencia', date: d, amount, accountId: c.payFrom, toAccountId: c.id }, { period: 'mensal', cardId: c.id });
+      }
+    }
     return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   }
   const deltaIn = (m, accId) => accountDeltas(m).reduce((n, [id, d]) => n + (id === accId ? d : 0), 0);
@@ -1004,7 +1066,8 @@
   /** Conta pré-escolhida: a fixa (se definida), senão a mais usada nos últimos 90 dias, senão a conta à ordem.
       opts.excludeMeal deixa de fora o cartão refeição (só faz sentido em comida). */
   function defaultAccountFor(state, type, today, opts) {
-    const exclude = new Set(opts && opts.excludeMeal ? state.accounts.filter(a => a.meal).map(a => a.id) : []);
+    const card = !['despesa', 'reembolso'].includes(type);   // num cartão de crédito não entra o ordenado nem sai uma transferência
+    const exclude = new Set(state.accounts.filter(a => (opts && opts.excludeMeal && a.meal) || (card && cardOf(state, a.id))).map(a => a.id));
     const live = state.accounts.filter(a => !a.archived && !exclude.has(a.id));
     const ok = id => live.some(a => a.id === id);
     const st = state.settings;
@@ -1331,6 +1394,7 @@
       movements: state.movements.filter(m => m.accountId === id || m.toAccountId === id).length,
       recurring: state.recurring.filter(r => r.accountId === id || r.toAccountId === id).length,
       subscriptions: state.subscriptions.filter(s => s.accountId === id).length,
+      cards: state.cards.filter(c => c.payFrom === id && c.id !== id && cardOf(state, c.id)).length,
       positions: (state.positions || []).filter(p => p.accountId === id).length,
     };
   }
@@ -1390,7 +1454,7 @@
   function exportBackup(state, now) {
     const data = normalizeState(state);
     return JSON.stringify({
-      app: BACKUP_APP, format: Object.keys(DRAWERS).some(c => data[c].some(DRAWERS[c].holds)) ? 2 : 1,   // 2: uma versão antiga da app recusa a cópia em vez de a ler mal
+      app: BACKUP_APP, format: data.cards.length ? 3 : Object.keys(DRAWERS).some(c => data[c].some(DRAWERS[c].holds)) ? 2 : 1,   // 2 e 3: uma versão antiga da app recusa a cópia em vez de a ler mal
       exportedAt: new Date(now || Date.now()).toISOString(),
       counts: { movements: data.movements.length, accounts: data.accounts.length, categories: data.categories.length },
       data,
@@ -1400,7 +1464,7 @@
     let o;
     try { o = JSON.parse(String(text || '').replace(/^﻿/, '')); } catch (e) { throw new Error('O ficheiro não é um JSON válido.'); }
     if (!o || typeof o !== 'object' || o.app !== BACKUP_APP || !o.data) throw new Error('Este ficheiro não é uma cópia de segurança do Caderno de Despesas.');
-    if (toInt(o.format, 0) > 2) throw new Error('Esta cópia foi criada por uma versão mais recente da app.');
+    if (toInt(o.format, 0) > 3) throw new Error('Esta cópia foi criada por uma versão mais recente da app.');
     const state = normalizeState(o.data);
     if (!state.accounts.length || !state.categories.length) throw new Error('A cópia não tem contas ou categorias — não a vou importar.');
     return { state, exportedAt: o.exportedAt || null };
@@ -1426,7 +1490,7 @@
     parseMoney, amountMatcher, formatMoney, moneyInput, formatCompact, formatPct,
     todayISO, isISODate, addDays, daysBetween, monthKey, monthStart, monthEnd, addMonths, daysInMonth,
     formatDate, formatDateShort, formatMonth, monthName, monthShort, weekday, formatDayHeader,
-    firstOccurrence, nextOccurrence, computeNextDate, generateDue, subscriptionTotals, PERIOD_LABEL, PER_YEAR, DRAWERS, mainAccount, upcoming, deltaIn, balanceLine, readLine,
+    firstOccurrence, nextOccurrence, computeNextDate, generateDue, subscriptionTotals, PERIOD_LABEL, PER_YEAR, DRAWERS, mainAccount, upcoming, deltaIn, balanceLine, readLine, cardOf, cardPayment, cardNext,
     normSettings, normMovement, NORM, normalizeState, defaultState,
     applyChanges, inverseChanges,
     myShare, equalSplit, accountDeltas, balances, balanceSummary, periodTotals, monthTotals, comparisonRange, categoryBreakdown, monthlySeries,
