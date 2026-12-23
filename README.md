@@ -9,6 +9,7 @@ App de finanças pessoais em português: despesas, receitas, contas, orçamentos
 - **Saldo da conta principal:** abre nele, com a variação desde ontem, os últimos movimentos, o que vem a seguir e o que está por confirmar.
 - **Registo por escrito:** escreves «ontem 34 mercearia» e a app preenche valor, dia, conta e categoria.
 - **Contas e transferências:** saldos por conta, incluindo cartão refeição e dinheiro.
+- **Cartões de crédito:** quanto deves, o que resta do limite e o próximo pagamento, pago por inteiro ou em parte. A compra é o gasto e o pagamento é uma transferência. Não calcula juros nem prestações.
 - **Gastos:** por conta, categoria e sítio, por mês ou por ano, com um calendário em que cada dia enche conforme o que gastaste.
 - **Planear:** previsão do saldo, «E se eu gastar hoje…», orçamentos com aviso e fixas (subscrições, contas, receitas e transferências), semanais, de 2 em 2 semanas, mensais ou anuais.
 - **Despesas partilhadas:** divide com amigos e vê quem deve a quem.

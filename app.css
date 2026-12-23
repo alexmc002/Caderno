@@ -174,7 +174,7 @@ svg{display:block}
 .stats b{font:700 var(--text-lg)/1.2 var(--font-display);letter-spacing:-.02em;font-variant-numeric:lining-nums;white-space:nowrap;text-align:right}
 .stats .delta{grid-column:1/-1}
 .stats.two{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--space-md)}
-.stats.two>div{grid-template-columns:minmax(0,1fr);border-bottom:0;padding-bottom:0}
+.stats.two>div{grid-template-columns:minmax(0,1fr);align-content:start;border-bottom:0;padding-bottom:0}
 .stats.two b{font-size:var(--text-xl);text-align:left}
 .delta{font-size:var(--text-sm);color:var(--color-muted)}
 
