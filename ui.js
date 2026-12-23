@@ -211,16 +211,19 @@
     const main = C.mainAccount(S());
     const title = a ? a.name : VIEWS[ui.view].t;
     const eye = `<button class="icon-btn eye" data-act="hide-toggle" aria-pressed="${hidden}" aria-label="${hidden ? 'Mostrar valores' : 'Esconder valores'}" title="${hidden ? 'Mostrar valores' : 'Esconder valores'}">${ic(hidden ? 'eyeoff' : 'eye')}</button>`;
-    return `${up ? `<button class="icon-btn up${a ? '' : ' phone'}" data-act="${up}" data-v="${navOf(ui.view)}" aria-label="Voltar a ${a ? 'Contas' : VIEWS[navOf(ui.view)].t}">${ic('left')}</button>` : ''}<h1 class="tb-title">${ui.view === 'inicio' && main ? `<span class="phone">${esc(main.name)}</span><span class="desk">Início</span>` : esc(title)}</h1>${eye}${syncPill()}`;
+    return `${up ? `<button class="icon-btn up${a ? '' : ' phone'}" data-act="${up}" data-v="${navOf(ui.view)}" aria-label="Voltar a ${a ? 'Contas' : VIEWS[navOf(ui.view)].t}">${ic('left')}</button>` : ''}<h1 class="tb-title">${esc(ui.view === 'inicio' && main ? main.name : title)}</h1>${eye}${syncPill()}`;
   }
   function bottomHTML() {
     const b = v => `<button data-act="go" data-v="${v}" ${navOf(ui.view) === v ? 'aria-current="page"' : ''}>${ic(VIEWS[v].i)}<span>${VIEWS[v].t}</span></button>`;
     return b('inicio') + b('movimentos') + `<button class="fab" data-act="new">${ic('plus')}<span>Novo</span></button>` + b('planear') + b('mais');
   }
-  /** Coluna da esquerda no computador: o saldo está sempre à vista. */
+  /** Menu do computador: há espaço para as secções todas, por isso não precisa do «Mais». */
   function sideHTML() {
-    const a = balAccount();
-    return a ? balBlock(a, '') : '';
+    const item = (act, i, t, on) => `<button class="side-i" ${act} ${on ? 'aria-current="page"' : ''}>${ic(i)}<span>${t}</span></button>`;
+    const go = v => item(`data-act="go" data-v="${v}"`, VIEWS[v].i, VIEWS[v].t, ui.view === v);
+    return `<p class="side-t">Caderno</p>
+      <button class="btn pri" data-act="new" aria-keyshortcuts="n">${ic('plus')}Novo<kbd aria-hidden="true">N</kbd></button>
+      <nav aria-label="Secções">${['inicio', 'movimentos', 'contas', 'gastos', 'planear'].map(go).join('')}<hr>${['investimentos', 'amigos', 'etiquetas', 'categorias'].map(go).join('')}<hr>${item('data-act="import-pdf"', 'book', 'Importar extrato')}${go('definicoes')}</nav>`;
   }
 
   // ---------------------------------------------------------------- linhas de movimento
@@ -382,16 +385,13 @@
   const dayMonth = iso => +iso.slice(8) + ' ' + C.monthShort(iso.slice(0, 7));
   const longDay = iso => +iso.slice(8) + ' de ' + C.monthName(iso.slice(0, 7));
   const dayName = iso => { const n = C.daysBetween(T(), iso); return n === 0 ? 'Hoje' : n === -1 ? 'Ontem' : n === 1 ? 'Amanhã' : C.formatDayHeader(iso) + (iso.slice(0, 4) !== T().slice(0, 4) ? ' de ' + iso.slice(0, 4) : ''); };
-  /** A conta do saldo que está à vista: a que tens aberta ou, senão, a principal. */
-  const balAccount = () => (ui.view === 'contas' && acc(ui.accId)) || C.mainAccount(S());
   const planTitle = (x, id) => (x.m.type === 'transferencia' ? x.m.place || (id === x.m.toAccountId ? 'De ' + accName(x.m.accountId) : 'Para ' + accName(x.m.toAccountId)) : movInfo(x.m, id).title);
-  /** Saldo e os dois botões. No computador fica sempre à esquerda; no telemóvel só no Início e dentro de uma conta. */
-  function balBlock(a, cls) {
+  /** Saldo e os dois botões, no Início e dentro de uma conta. */
+  function balBlock(a) {
     const s = S(), sum = C.balanceSummary(s, T()), b = sum.byAccount[a.id], v = money(b);
     const diff = sum.dia - C.balanceSummary(s, C.addDays(T(), -1)).dia;   // só o dia a dia: a poupança e os investimentos ficam de fora
-    const btn = (view, t, txt) => `<button class="btn" data-act="go" data-v="${view}" ${ui.view === view ? 'aria-current="page"' : ''}>${t}<small class="num">${esc(txt)}</small></button>`;
-    return `<section class="bal ${cls}" aria-label="Saldo: ${esc(a.name)}">
-      <h2 class="bal-n">${esc(a.name)}</h2>
+    const btn = (view, t, txt) => `<button class="btn" data-act="go" data-v="${view}">${t}<small class="num">${esc(txt)}</small></button>`;
+    return `<section class="bal" aria-label="Saldo: ${esc(a.name)}">
       <p class="bal-v num${v.length > 11 ? ' long' : ''}${b < 0 ? ' neg' : ''}">${esc(v)}</p>
       ${ui.view === 'contas' && ui.accId ? '' : `<div class="bal-b">${btn('contas', 'Contas', money(sum.total) + ' no total')}${btn('gastos', 'Gastos', money(C.monthTotals(s, C.monthKey(T())).spent) + ' este mês')}</div>
       <p class="bal-d"><span>Disponível<small>desde ontem</small></span><span class="num">${esc(money(sum.dia))}<small class="${diff > 0 ? 'pos' : ''}">${diff ? esc(money(diff, { sign: true })) : 'sem mudança'}</small></span></p>`}
@@ -414,12 +414,14 @@
     const todo = syncNotice() + backupNotice() + welcomeNotice() + recurringNotice();
     const next = forecast(a).next.filter(x => x.date > T()).slice(0, 3);
     const recent = s.movements.filter(m => m.status === 'ok' && m.date <= T()).sort(byDateDesc).slice(0, 5);
-    return `<div class="wrap">${balBlock(a, 'phone')}
+    return `<div class="wrap"><div class="home"><div>${balBlock(a)}
       <section class="sec"><h2>Últimos movimentos ${recent.length ? `<button class="link" data-act="go" data-v="movimentos">Ver tudo</button>` : ''}</h2>
         ${recent.length ? `<div class="rows">${recent.map(m => movRow(m, null, true)).join('')}</div>` : empty('Ainda não registaste nada.', `<button class="btn pri" data-act="new">${ic('plus')}Registar movimento</button>`)}</section>
+      </div><div>
       <section class="sec"><h2>A seguir <button class="link" data-act="plan" data-v="previsao">Ver tudo</button></h2>${next.length ? `<div class="rows">${next.map(x => planRow(x, a.id)).join('')}</div>` : `<p class="muted">Nada marcado nesta conta até ${esc(longDay(C.addDays(T(), AHEAD)))}. Junta as subscrições e contas fixas em Planear.</p>`}</section>
       ${pendingNotice()}
-      ${todo ? `<section class="sec todo"><h2>Para tratar</h2>${todo}</section>` : ''}</div>`;
+      ${todo ? `<section class="sec todo"><h2>Para tratar</h2>${todo}</section>` : ''}
+      </div></div></div>`;
   }
 
   // ---------------------------------------------------------------- Movimentos
@@ -453,7 +455,7 @@
     const types = [['todos', 'Todos os tipos'], ['despesa', 'Despesas'], ['receita', 'Receitas'], ['transferencia', 'Transferências'], ['outros', 'Outros']];
     const months = [...new Set(s.movements.map(m => m.date.slice(0, 7)))].sort().reverse();
     const sel = (k, label, first, opts) => `<select class="in" data-chg="${k}" aria-label="${label}">${first ? opt('', ui[k], first) : ''}${opts}</select>`;
-    return `<div class="wrap narrow"><div class="filters">
+    return `<div class="wrap duo"><div class="filters">
         <label class="search">${ic('search')}<input id="q" class="in" type="search" placeholder="Nome ou valor, por exemplo 42" value="${esc(ui.q)}" data-inp="q" autocomplete="off" aria-label="Procurar por nome, valor ou nota"></label>
         <div class="selects">${sel('ftype', 'Tipo', '', types.map(([v, l]) => opt(v, ui.ftype, l)).join(''))}${sel('facc', 'Conta', 'Todas as contas', liveAccounts(ui.facc).map(a => opt(a.id, ui.facc, a.name)).join(''))}</div>
         <details class="tbl" id="d-filtros" ${ui.fcat || ui.ftag || ui.fmonth ? 'open' : ''}><summary>Mais filtros</summary><div class="selects">
@@ -658,21 +660,22 @@
     const row = a => `<button class="row" data-act="open-acc" data-id="${esc(a.id)}">${accIco(a)}<span class="mt"><span class="t">${esc(a.name)}</span><span class="s">${esc(under(a))}</span></span><span class="amt num ${bal.byAccount[a.id] < 0 ? 'neg' : ''}">${esc(money(bal.byAccount[a.id]))}</span></button>`;
     const grp = (list, title, total, more) => (list.length ? `<section class="sec"><h2>${title} ${total == null ? '' : `<small class="num">${esc(money(total))}</small>`}</h2><div class="rows">${list.map(row).join('')}</div>${more || ''}</section>` : '');
     const of = g => s.accounts.filter(a => a.group === g && !a.archived);
-    return `<div class="wrap narrow"><p class="muted">No total</p><p class="hero-s num">${esc(money(bal.total))}</p>
-      <div class="actions"><button class="btn" data-act="new" data-type="transferencia">${ic('swap')}Transferir</button><button class="btn" data-act="new" data-type="acerto">${ic('scale')}Acertar saldo</button><button class="btn" data-act="new-acc">${ic('plus')}Nova conta</button></div>
+    return `<div class="wrap duo"><div><p class="muted">No total</p><p class="hero-s num">${esc(money(bal.total))}</p>
+      <div class="actions"><button class="btn" data-act="new" data-type="transferencia">${ic('swap')}Transferir</button><button class="btn" data-act="new" data-type="acerto">${ic('scale')}Acertar saldo</button><button class="btn" data-act="new-acc">${ic('plus')}Nova conta</button></div></div><div>
       ${grp(of('dia'), 'Dia a dia', bal.dia)}
       ${grp(of('invest'), 'Poupança e investimento', bal.invest, `<div class="actions"><button class="btn" data-act="go" data-v="investimentos">${ic('trend')}Ver investimentos</button><button class="btn" data-act="inv-update">${ic('edit')}Atualizar valores</button></div>`)}
-      ${grp(s.accounts.filter(a => a.archived), 'Arquivadas')}</div>`;
+      ${grp(s.accounts.filter(a => a.archived), 'Arquivadas')}
+      </div></div>`;
   }
   function vConta(a) {
     const s = S(), main = C.mainAccount(s);
     const list = s.movements.filter(m => m.accountId === a.id || m.toAccountId === a.id).sort(byDateDesc);
     const ir = a.group === 'invest' ? C.investmentSummary(s, T()).rows.find(r => r.account.id === a.id) : null;
-    return `<div class="wrap narrow">${balBlock(a, 'phone')}
+    return `<div class="wrap duo"><div>${balBlock(a)}
       ${ir ? `<p class="muted">Capital investido ${esc(money(ir.capital))}, ganho <b class="${ir.gain > 0 ? 'pos' : ir.gain < 0 ? 'neg' : ''}">${esc(money(ir.gain, { sign: true }) + (ir.pct != null ? ' (' + C.formatPct(ir.pct, 1) + ')' : ''))}</b></p>` : ''}
       <div class="actions">${a.group === 'invest' ? `<button class="btn" data-act="inv-update">${ic('trend')}Atualizar valor</button>` : `<button class="btn" data-act="new" data-type="acerto" data-acc="${esc(a.id)}">${ic('scale')}Acertar saldo</button>`}<button class="btn" data-act="new" data-type="transferencia" data-acc="${esc(a.id)}">${ic('swap')}Transferir</button><button class="btn" data-act="edit-acc" data-id="${esc(a.id)}">${ic('edit')}Editar</button>${a.group === 'dia' && !a.archived && main && main.id !== a.id ? `<button class="btn" data-act="set-main" data-id="${esc(a.id)}">${ic('home')}Abrir o caderno nesta conta</button>` : ''}</div>
       ${a.group === 'invest' ? accPositions(a) : ''}
-      <section class="sec"><h2>Movimentos</h2>${list.length ? movPage(list, a.id) : empty('Esta conta ainda não tem movimentos.')}</section></div>`;
+      </div><section class="sec"><h2>Movimentos</h2>${list.length ? movPage(list, a.id) : empty('Esta conta ainda não tem movimentos.')}</section></div>`;
   }
 
   // ---------------------------------------------------------------- Quem me deve
@@ -682,18 +685,19 @@
     const owed = s.friends.reduce((n, f) => n + Math.max(0, b[f.id]), 0);
     const owe = s.friends.reduce((n, f) => n + Math.max(0, -b[f.id]), 0);
     const list = s.friends.slice().sort((x, y) => Math.abs(b[y.id]) - Math.abs(b[x.id]) || x.name.localeCompare(y.name, 'pt'));
-    return `<div class="wrap narrow">
+    return `<div class="wrap duo"><div>
       <div class="stats two"><div><span>Devem-te</span><b class="num pos">${esc(money(owed))}</b></div><div><span>Deves</span><b class="num">${esc(money(owe))}</b></div></div>
       <div class="actions"><button class="btn" data-act="new-friend">${ic('plus')}Novo amigo</button><button class="btn" data-act="new" data-type="divida">${ic('users')}Registar dívida</button></div>
+      </div><div>
       ${s.friends.filter(f => C.uncoveredRepayments(s, f.id).length).map(f => `<div class="note warn">${ic('alert', 'ni')}<p>A dívida com <b>${esc(f.name)}</b> não bate certo: há um pagamento de uma dívida que a app não conhecia (provavelmente de antes de começares a usá-la).</p><button class="btn sm" data-act="open-friend" data-id="${esc(f.id)}">Ver</button></div>`).join('')}
       <section class="sec">${list.length ? `<div class="rows">${list.map(f => friendRow(f, b[f.id])).join('')}</div>` : empty('Ainda não tens amigos registados. Quando dividires uma despesa, podes adicioná-los no próprio registo.')}</section>
-      <p class="muted small">O que os amigos te devolvem entra na conta mas não conta como receita: o gasto do mês já só tem a tua parte.</p></div>`;
+      <p class="muted small">O que os amigos te devolvem entra na conta mas não conta como receita: o gasto do mês já só tem a tua parte.</p></div></div>`;
   }
 
   // ---------------------------------------------------------------- Planear: previsão, fixas e orçamentos
   function vPlanear() {
     const parts = { previsao: ['Previsão', partPrevisao], fixas: ['Fixas', partFixas], orcamentos: ['Orçamentos', partOrcamentos] };
-    return `<div class="wrap narrow"><div class="chips seg wide" role="group" aria-label="Parte">${Object.keys(parts).map(k => chip('plan', k, parts[k][0], ui.part === k)).join('')}</div>${parts[ui.part][1]()}</div>`;
+    return `<div class="wrap narrow"><div class="chips seg wide" role="group" aria-label="Parte">${Object.keys(parts).map(k => chip('plan', k, parts[k][0], ui.part === k)).join('')}</div><div class="duo">${parts[ui.part][1]()}</div></div>`;
   }
   function whatIf() {
     const line = forecast(C.mainAccount(S())), v = C.parseMoney(ui.what), low = line.days[line.low], left = low.balance - (v || 0);
@@ -734,23 +738,23 @@
     const year = on.filter(f => kind || f.kind === 'sub' || f.kind === 'despesa').reduce((n, f) => n + (f.x.amount || 0) * C.PER_YEAR[f.x.period], 0);
     const varies = on.some(f => !f.x.amount);
     const label = { '': 'Saem por mês', receita: 'Entram por mês', transferencia: 'Mudas por mês' }[kind] || 'Pagas por mês';
-    return `<div class="stats two"><div><span>${label}</span><b class="num">${esc(money(Math.round(year / 12)))}</b></div><div><span>Por ano</span><b class="num">${esc(money(year))}</b></div></div>
+    return `<div><div class="stats two"><div><span>${label}</span><b class="num">${esc(money(Math.round(year / 12)))}</b></div><div><span>Por ano</span><b class="num">${esc(money(year))}</b></div></div>
       ${have.length > 1 ? `<div class="chips">${chip('fix', '', 'Todas', !kind)}${have.map(k => chip('fix', k, { sub: 'Subscrições', despesa: 'Contas fixas', receita: 'Receitas', transferencia: 'Transferências' }[k], kind === k)).join('')}</div>` : ''}
-      <section class="sec"><div class="rows">${on.map(fixRow).join('') || empty('Ainda não tens nada marcado. Junta a renda, a internet, as subscrições e o ordenado, e a previsão passa a contar com eles.')}</div><button class="btn wide" data-act="new-fix">${ic('plus')}Juntar subscrição ou conta fixa</button></section>
+      </div><div><section class="sec"><div class="rows">${on.map(fixRow).join('') || empty('Ainda não tens nada marcado. Junta a renda, a internet, as subscrições e o ordenado, e a previsão passa a contar com eles.')}</div><button class="btn wide" data-act="new-fix">${ic('plus')}Juntar subscrição ou conta fixa</button></section>
       ${off.length ? `<section class="sec"><h2>Pausadas e canceladas</h2><div class="rows">${off.map(fixRow).join('')}</div></section>` : ''}
-      <p class="muted small">${varies ? 'As de valor variável não entram na soma. ' : ''}O valor por mês reparte o ano por 12: as semanais contam 52 vezes por ano e as de 2 em 2 semanas 26.</p>`;
+      <p class="muted small">${varies ? 'As de valor variável não entram na soma. ' : ''}O valor por mês reparte o ano por 12: as semanais contam 52 vezes por ano e as de 2 em 2 semanas 26.</p></div>`;
   }
   function partOrcamentos() {
     const st = C.budgetStatus(S(), ui.month);
     const mon = st.filter(b => b.budget.period !== 'anual'), yr = st.filter(b => b.budget.period === 'anual');
     const lim = mon.filter(b => b.limit != null), left = lim.reduce((n, b) => n + b.remaining, 0);
     const days = ui.month === C.monthKey(T()) ? C.daysBetween(T(), C.monthEnd(ui.month)) : null;
-    return `<div class="per">${monthSwitch()}</div>
+    return `<div><div class="per">${monthSwitch()}</div>
       ${lim.length ? `<p class="muted">${left < 0 ? 'Passaste' : days == null ? 'Sobraram' : 'Sobram-te'}</p><p class="hero-s num${left < 0 ? ' neg' : ''}">${esc(money(Math.abs(left)))}</p><p class="muted">nos orçamentos de ${esc(C.monthName(ui.month))}${days == null ? '' : days ? ', ' + (days === 1 ? 'falta 1 dia' : 'faltam ' + days + ' dias') : ', hoje é o último dia'}</p>` : ''}
-      <section class="sec"><h2>Por mês</h2>${mon.length ? mon.map(budgetRow).join('') : empty('Sem orçamentos mensais.')}</section>
+      </div><div><section class="sec"><h2>Por mês</h2>${mon.length ? mon.map(budgetRow).join('') : empty('Sem orçamentos mensais.')}</section>
       ${yr.length ? `<section class="sec"><h2>Por ano <small>${esc(ui.month.slice(0, 4))}, até ${esc(C.monthName(ui.month))}</small></h2>${yr.map(budgetRow).join('')}</section>` : ''}
       <button class="btn wide" data-act="new-budget">${ic('plus')}Novo orçamento</button>
-      <p class="muted small">Aviso-te aos ${S().settings.budgetWarnPct}% e aos 100% do limite. Os anuais servem para gastos que vêm de uma vez, como o seguro ou o IUC.</p>`;
+      <p class="muted small">Aviso-te aos ${S().settings.budgetWarnPct}% e aos 100% do limite. Os anuais servem para gastos que vêm de uma vez, como o seguro ou o IUC.</p></div>`;
   }
 
   // ---------------------------------------------------------------- Mais
@@ -779,10 +783,10 @@
   function vEtiquetas() {
     const sums = C.tagSummaries(S()).sort((a, b) => ((b.last || '') < (a.last || '') ? -1 : (b.last || '') > (a.last || '') ? 1 : a.tag.name.localeCompare(b.tag.name, 'pt')));
     const act = sums.filter(x => !x.tag.archived), arch = sums.filter(x => x.tag.archived);
-    return `<div class="wrap narrow"><p class="muted">Uma etiqueta junta movimentos de várias categorias (uma viagem, a época de provas, uma prenda de grupo) para veres quanto custou no total. Adiciona-as no registo, por baixo da nota.</p>
-      <div class="actions"><button class="btn" data-act="new-tag">${ic('plus')}Nova etiqueta</button></div>
+    return `<div class="wrap duo"><div><p class="muted">Uma etiqueta junta movimentos de várias categorias (uma viagem, a época de provas, uma prenda de grupo) para veres quanto custou no total. Adiciona-as no registo, por baixo da nota.</p>
+      <div class="actions"><button class="btn" data-act="new-tag">${ic('plus')}Nova etiqueta</button></div></div><div>
       <section class="sec">${act.length ? `<div class="rows">${act.map(tagRow).join('')}</div>` : empty('Ainda não tens etiquetas.')}</section>
-      ${arch.length ? `<section class="sec"><h2>Arquivadas</h2><div class="rows">${arch.map(tagRow).join('')}</div></section>` : ''}</div>`;
+      ${arch.length ? `<section class="sec"><h2>Arquivadas</h2><div class="rows">${arch.map(tagRow).join('')}</div></section>` : ''}</div></div>`;
   }
 
   // ---------------------------------------------------------------- Categorias
@@ -790,14 +794,14 @@
     const s = S();
     const kind = ui.catTab;
     const list = s.categories.filter(c => c.kind === kind);
-    return `<div class="wrap narrow"><div class="chips seg"><button class="chip" data-act="cat-tab" data-v="despesa" aria-pressed="${kind === 'despesa'}">Despesas</button><button class="chip" data-act="cat-tab" data-v="receita" aria-pressed="${kind === 'receita'}">Receitas</button></div>
-      <div class="actions"><button class="btn" data-act="new-cat">${ic('plus')}Nova categoria</button></div>
+    return `<div class="wrap duo"><div><div class="chips seg"><button class="chip" data-act="cat-tab" data-v="despesa" aria-pressed="${kind === 'despesa'}">Despesas</button><button class="chip" data-act="cat-tab" data-v="receita" aria-pressed="${kind === 'receita'}">Receitas</button></div>
+      <div class="actions"><button class="btn" data-act="new-cat">${ic('plus')}Nova categoria</button></div></div><div>
       <section class="sec"><div class="rows">${list.map((c, i) => {
         const r = C.refsTo(s, c.id);
         return `<div class="row static"><button class="row-main" data-act="edit-cat" data-id="${esc(c.id)}">${tile(c.emoji)}<span class="mt"><span class="t">${esc(c.name)}</span><span class="s">${esc(plural(c.subs.length, 'subcategoria', 'subcategorias') + ', ' + plural(r.movements, 'movimento', 'movimentos'))}</span></span></button>
           <span class="row-acts"><button class="icon-btn" data-act="cat-up" data-id="${esc(c.id)}" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${esc(c.name)}">${ic('au')}</button><button class="icon-btn" data-act="cat-down" data-id="${esc(c.id)}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Descer ${esc(c.name)}">${ic('ad')}</button></span></div>`;
       }).join('')}</div></section>
-      <p class="muted small">No registo rápido, as categorias que usas mais aparecem primeiro. Esta ordem serve de desempate.</p></div>`;
+      <p class="muted small">No registo rápido, as categorias que usas mais aparecem primeiro. Esta ordem serve de desempate.</p></div></div>`;
   }
 
   // ---------------------------------------------------------------- Definições
@@ -807,7 +811,7 @@
     const age = backupAgeDays();
     const accOpts = liveAccounts(st.defaultAccount).map(a => `<option value="${esc(a.id)}" ${st.defaultAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
     const [, label, text] = syncInfo();
-    return `<div class="wrap narrow">
+    return `<div class="wrap cols">
       <section class="sec"><h2>Conta principal</h2><label class="fld"><span>É a que aparece quando abres o caderno</span><select class="in" data-chg="mainacc">${s.accounts.filter(a => !a.archived).map(a => `<option value="${esc(a.id)}" ${a === C.mainAccount(s) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></section>
       <section class="sec"><h2>Aspeto</h2><div class="chips seg">${[['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']].map(([v, l]) => `<button class="chip" data-act="theme" data-v="${v}" aria-pressed="${st.theme === v}">${l}</button>`).join('')}</div><p class="muted small">Automático segue o modo do telemóvel ou do computador.</p></section>
       <section class="sec"><h2>Registo rápido</h2><label class="fld"><span>Conta pré-escolhida</span><select class="in" data-chg="defacc"><option value="auto" ${st.defaultAccount === 'auto' ? 'selected' : ''}>Automática, a que usas mais</option>${accOpts}</select></label>
@@ -2927,7 +2931,7 @@
     toast('O caderno passa a abrir em ' + a.name + '.', { undo: inv });
   }
   const ACT = {
-    go: el => { closeAll(); if (el.dataset.v === 'movimentos') clearFilters(); go(el.dataset.v); },
+    go: el => { closeAll(); ui.accId = null; if (el.dataset.v === 'movimentos') clearFilters(); go(el.dataset.v); },
     new: el => { closeAll(); const t = el.dataset.type; const preset = {}; if (el.dataset.acc) { preset.accountId = el.dataset.acc; preset.autoAcc = false; } openMov({ type: t || 'despesa', preset }); },
     'edit-mov': el => openMov({ id: el.dataset.id }),
     'skip-pend': el => skipPending(el.dataset.id),
