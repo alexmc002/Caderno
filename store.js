@@ -27,6 +27,9 @@
   const emit = (ev, a) => handlers[ev].slice().forEach(f => { try { f(a); } catch (e) { console.error(e); } });
 
   // ---------------------------------------------------------------- documentos
+  // O que as versões antigas da app não sabem ler fica noutra gaveta: essas versões não a veem nem lhe mexem.
+  const drawersOf = c => (C.DRAWERS[c] ? [c, C.DRAWERS[c].name] : [c]);
+  const drawer = (c, e) => (C.DRAWERS[c] && C.DRAWERS[c].holds(e) ? C.DRAWERS[c].name : c);
   function applyPatch(body, patch) {
     const b = Object.assign({}, body || {});
     for (const k of keys(patch)) {
@@ -43,7 +46,7 @@
   function buildFromDocs(docs) {
     const meta = docs.meta || {};
     const raw = { settings: meta.settings };
-    for (const c of C.META_COLLS) raw[c] = meta[c] || {};
+    for (const c of C.META_COLLS) raw[c] = drawersOf(c).flatMap(d => Object.values(meta[d] || {}));
     const live = {}, nulls = new Set();
     for (const id of keys(docs)) {
       if (id.slice(0, 2) !== 'm-') continue;
@@ -60,7 +63,7 @@
   function rebuild() { const r = buildFromDocs(mergedDocs()); state = r.st; deleted = r.del; }
   function metaBody(st) {
     const b = { kind: 'meta', v: 1, settings: st.settings };
-    for (const c of C.META_COLLS) { b[c] = {}; for (const e of st[c]) b[c][e.id] = e; }
+    for (const c of C.META_COLLS) { for (const d of drawersOf(c)) b[d] = {}; for (const e of st[c]) b[drawer(c, e)][e.id] = e; }
     return b;
   }
   function docsFromState(st) {
@@ -162,7 +165,10 @@
         if (nd) addPatch(nd, 'items', ch.id, val);
       } else {
         const val = ch.value ? C.NORM[ch.coll](ch.value) : null;
-        addPatch('meta', ch.coll, ch.id, val);
+        const home = val && drawer(ch.coll, val);
+        // tira-a da outra gaveta, senão a versão velha voltava quando esta fosse apagada
+        if (C.DRAWERS[ch.coll]) { const meta = mergedDocs().meta || {}; for (const d of drawersOf(ch.coll)) if (d !== home && (meta[d] || {})[ch.id]) addPatch('meta', d, ch.id, null); }
+        addPatch('meta', home || ch.coll, ch.id, val);
       }
       cur = C.applyChanges(cur, [ch]);
     }
@@ -224,7 +230,7 @@
       failCount = 0;
     } catch (e) {
       const code = (e && e.code) || 'unavailable';
-      if (code === 'quota_exceeded') hardError = 'A tua área na nuvem está cheia. Continua tudo guardado neste dispositivo — faz uma cópia de segurança.';
+      if (code === 'quota_exceeded') hardError = 'A tua área na nuvem está cheia. Continua tudo guardado neste dispositivo, mas faz uma cópia de segurança.';
       else if (code === 'invalid_argument' || code === 'transform_error') hardError = 'Não consegui gravar na nuvem (' + ((e && e.message) || 'pedido recusado') + '). Continua tudo guardado neste dispositivo.';
       else if (['revoked', 'not_granted', 'capability_disabled', 'capability_removed'].includes(code)) goLocal('A ligação à tua conta foi interrompida. Continuo a guardar tudo neste dispositivo.');
       else failCount++;

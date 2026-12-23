@@ -164,14 +164,18 @@
 
   // ---------------------------------------------------------------- recorrência
   function occurrenceInMonth(key, day) { const p = key.split('-'); return key + '-' + pad2(Math.min(day, daysInMonth(+p[0], +p[1]))); }
-  /** Primeira data de cobrança igual ou posterior a `fromISO`. rule = {period:'mensal'|'anual', day, month} */
+  const STEP = { semanal: 7, quinzenal: 14 };   // as que contam dias em vez de meses
+  const PERIOD_LABEL = { semanal: 'Semanal', quinzenal: 'De 2 em 2 semanas', mensal: 'Mensal', anual: 'Anual' };
+  const PER_YEAR = { semanal: 52, quinzenal: 26, mensal: 12, anual: 1 };
+  /** Primeira data de cobrança igual ou posterior a `fromISO`. rule = {period, day, month, anchor} */
   function firstOccurrence(fromISO, rule) {
     if (!rule || !rule.day || !isISODate(fromISO)) return null;
-    if (rule.period === 'quinzenal') {
-      // de 14 em 14 dias, a contar da data de referência (anchor = startDate da subscrição)
+    const step = STEP[rule.period];
+    if (step) {
+      // de 7 em 7 ou de 14 em 14 dias, a contar da data de referência (anchor = startDate da subscrição)
       if (!isISODate(rule.anchor)) return null;
       if (fromISO <= rule.anchor) return rule.anchor;
-      return addDays(rule.anchor, Math.ceil(daysBetween(rule.anchor, fromISO) / 14) * 14);
+      return addDays(rule.anchor, Math.ceil(daysBetween(rule.anchor, fromISO) / step) * step);
     }
     if (rule.period === 'anual') {
       const y = parseISO(fromISO).y;
@@ -187,11 +191,11 @@
   }
   /** Ocorrência seguinte a uma data de cobrança. */
   function nextOccurrence(iso, rule) {
-    if (rule.period === 'quinzenal') return addDays(iso, 14);
+    if (STEP[rule.period]) return addDays(iso, STEP[rule.period]);
     if (rule.period === 'anual') return occurrenceInMonth((parseISO(iso).y + 1) + '-' + pad2(rule.month || 1), rule.day);
     return occurrenceInMonth(addMonths(monthKey(iso), 1), rule.day);
   }
-  function ruleOf(item, isSub) { return isSub ? { period: item.period, day: item.day, month: item.month, anchor: item.startDate } : { period: 'mensal', day: item.day }; }
+  function ruleOf(item) { return { period: item.period, day: item.day, month: item.month, anchor: item.startDate }; }
 
   // ---------------------------------------------------------------- normalização
   function normSettings(s) {
@@ -261,9 +265,11 @@
     if (!r || typeof r !== 'object' || !r.id) return null;
     const amt = toInt(r.amount, null), day = toInt(r.day, null);
     return {
-      id: String(r.id), name: str(r.name, 60) || 'Recorrente', kind: r.kind === 'despesa' ? 'despesa' : 'receita',
+      id: String(r.id), name: str(r.name, 60) || 'Recorrente', kind: ['despesa', 'transferencia'].includes(r.kind) ? r.kind : 'receita',
       amount: amt != null && amt > 0 ? amt : null, day: day != null && day >= 1 && day <= 31 ? day : null,
       accountId: idOrNull(r.accountId), categoryId: idOrNull(r.categoryId), subId: idOrNull(r.subId),
+      toAccountId: r.kind === 'transferencia' ? idOrNull(r.toAccountId) : null, auto: r.auto === true,
+      period: PER_YEAR[r.period] ? r.period : 'mensal', month: clamp(toInt(r.month, 1), 1, 12), startDate: isISODate(r.startDate) ? r.startDate : null,
       active: r.active !== false, nextDate: isISODate(r.nextDate) ? r.nextDate : null, updatedAt: toInt(r.updatedAt, 0),
     };
   }
@@ -272,14 +278,19 @@
     const fx = /^[A-Z]{3}$/.test(s.fxCurrency || '') && s.fxCurrency !== 'EUR' && toInt(s.fxAmount, null) > 0;
     return {
       id: String(s.id), name: str(s.name, 60) || 'Subscrição', amount: Math.max(0, toInt(s.amount, 0)),
-      period: ['anual', 'quinzenal'].includes(s.period) ? s.period : 'mensal', day: clamp(toInt(s.day, 1), 1, 31), month: clamp(toInt(s.month, 1), 1, 12),
+      period: PER_YEAR[s.period] ? s.period : 'mensal', day: clamp(toInt(s.day, 1), 1, 31), month: clamp(toInt(s.month, 1), 1, 12),
       accountId: idOrNull(s.accountId), categoryId: idOrNull(s.categoryId), subId: idOrNull(s.subId),
-      status: ['ativa', 'pausada', 'cancelada'].includes(s.status) ? s.status : 'ativa',
+      status: ['ativa', 'pausada', 'cancelada'].includes(s.status) ? s.status : 'ativa', confirm: s.confirm === true,
       startDate: isISODate(s.startDate) ? s.startDate : null, nextDate: isISODate(s.nextDate) ? s.nextDate : null,
       fxCurrency: fx ? s.fxCurrency : null, fxAmount: fx ? toInt(s.fxAmount, null) : null,   // cobrada noutra moeda: `amount` é só a estimativa em euros
       updatedAt: toInt(s.updatedAt, 0),
     };
   }
+  /** O que as versões antigas da app liam mal (uma semanal passava a mensal, por exemplo) é gravado à parte, numa gaveta que elas não abrem (store.js). */
+  const DRAWERS = {
+    subscriptions: { name: 'fixas', holds: s => s.period === 'semanal' || s.confirm },
+    recurring: { name: 'repetidas', holds: r => r.period !== 'mensal' || r.auto || r.kind === 'transferencia' },
+  };
   function normTag(t) {
     if (!t || typeof t !== 'object' || !t.id) return null;
     return { id: String(t.id), name: str(t.name, 40).trim() || 'Etiqueta', archived: t.archived === true, updatedAt: toInt(t.updatedAt, 0) };
@@ -801,46 +812,46 @@
 
   // ---------------------------------------------------------------- subscrições e recorrentes
   function subscriptionTotals(state) {
-    let monthly = 0, annual = 0, count = 0;
+    let annual = 0, count = 0;
     for (const s of state.subscriptions) {
       if (s.status !== 'ativa') continue;
       count++;
-      if (s.period === 'anual') { annual += s.amount; monthly += s.amount / 12; } else if (s.period === 'quinzenal') { annual += s.amount * 26; monthly += s.amount * 26 / 12; } else { monthly += s.amount; annual += s.amount * 12; }
+      annual += s.amount * PER_YEAR[s.period];
     }
-    return { monthly: Math.round(monthly), annual, count };
+    return { monthly: Math.round(annual / 12), annual, count };
   }
   /** Próxima data a lançar, sem repetir uma cobrança que já exista neste mês (ou ano). */
   function computeNextDate(state, item, today, isSub) {
-    const rule = ruleOf(item, isSub);
+    const rule = ruleOf(item);
     if (!rule.day) return null;
     let from = today;
-    if (isSub && item.startDate && item.startDate > from) from = item.startDate;
+    if (item.startDate && item.startDate > from) from = item.startDate;
     const field = isSub ? 'subscriptionId' : 'recurringId';
     let last = null;
     for (const m of state.movements) if (m[field] === item.id && (!last || m.date > last)) last = m.date;
     if (last) {
-      if (rule.period === 'quinzenal') { if (last >= from) from = addDays(last, 1); }
+      if (STEP[rule.period]) { if (last >= from) from = addDays(last, 1); }
       else if (rule.period === 'anual') { if (last.slice(0, 4) >= from.slice(0, 4)) from = (+last.slice(0, 4) + 1) + '-01-01'; }
       else if (monthKey(last) >= monthKey(from)) from = monthStart(addMonths(monthKey(last), 1));
     }
     return firstOccurrence(from, rule);
   }
-  /** Lança o que já chegou ao dia: subscrições (confirmadas; noutra moeda, por confirmar e sem valor em euros) e recorrentes (por confirmar).
+  /** Lança o que já chegou ao dia: subscrições (confirmadas, a não ser que peças para confirmar; noutra moeda, por confirmar e sem valor em euros) e recorrentes (por confirmar, a não ser que digas que não).
       Os ids são fixos (s_<id>_<data>), por isso nunca há duplicados, mesmo com dois dispositivos. */
   function generateDue(state, today, now, deletedIds) {
     const changes = [];
     const exists = new Set(state.movements.map(m => m.id));
     const gone = deletedIds || new Set();
     for (const s of state.subscriptions) {
-      if (s.status !== 'ativa' || !s.nextDate || s.amount <= 0) continue;
+      if (s.status !== 'ativa' || !s.nextDate || (s.amount <= 0 && !s.confirm)) continue;
       let next = s.nextDate, guard = 0, moved = false;
       while (next && next <= today && guard++ < 120) {
         const id = 's_' + s.id + '_' + next;
         if (!exists.has(id) && !gone.has(id)) {
-          changes.push({ coll: 'movements', id, value: normMovement({ id, type: 'despesa', status: s.fxCurrency ? 'pendente' : 'ok', date: next, accountId: s.accountId, amount: s.fxCurrency ? null : s.amount, fxCurrency: s.fxCurrency, fxAmount: s.fxAmount, categoryId: s.categoryId, subId: s.subId, place: s.name, note: 'Subscrição', subscriptionId: s.id, createdAt: now, updatedAt: now }) });
+          changes.push({ coll: 'movements', id, value: normMovement({ id, type: 'despesa', status: s.fxCurrency || s.confirm ? 'pendente' : 'ok', date: next, accountId: s.accountId, amount: s.fxCurrency ? null : s.amount || null, fxCurrency: s.fxCurrency, fxAmount: s.fxAmount, categoryId: s.categoryId, subId: s.subId, place: s.name, note: 'Subscrição', subscriptionId: s.id, createdAt: now, updatedAt: now }) });
           exists.add(id);
         }
-        next = nextOccurrence(next, ruleOf(s, true));
+        next = nextOccurrence(next, ruleOf(s));
         moved = true;
       }
       if (moved) changes.push({ coll: 'subscriptions', id: s.id, value: Object.assign({}, s, { nextDate: next, updatedAt: now }) });
@@ -851,15 +862,115 @@
       while (next && next <= today && guard++ < 120) {
         const id = 'r_' + r.id + '_' + next;
         if (!exists.has(id) && !gone.has(id)) {
-          changes.push({ coll: 'movements', id, value: normMovement({ id, type: r.kind, status: 'pendente', date: next, accountId: r.accountId, amount: r.amount, categoryId: r.categoryId, subId: r.subId, place: r.name, recurringId: r.id, createdAt: now, updatedAt: now }) });
+          changes.push({ coll: 'movements', id, value: normMovement({ id, type: r.kind, status: r.auto && r.amount ? 'ok' : 'pendente', date: next, accountId: r.accountId, toAccountId: r.toAccountId, amount: r.amount, categoryId: r.categoryId, subId: r.subId, place: r.name, recurringId: r.id, createdAt: now, updatedAt: now }) });
           exists.add(id);
         }
-        next = nextOccurrence(next, ruleOf(r, false));
+        next = nextOccurrence(next, ruleOf(r));
         moved = true;
       }
       if (moved) changes.push({ coll: 'recurring', id: r.id, value: Object.assign({}, r, { nextDate: next, updatedAt: now }) });
     }
     return changes;
+  }
+
+  // ---------------------------------------------------------------- previsão
+  /** A conta que abre a app: a escolhida nas Definições ou, se já não existir, a primeira do dia a dia. */
+  function mainAccount(state) {
+    const live = state.accounts.filter(a => !a.archived);
+    return live.find(a => a.id === state.settings.fallbackAccount) || live.find(a => a.group === 'dia') || live[0] || null;
+  }
+  /** O que está marcado até `end`: por confirmar, movimentos com data futura e tudo o que se repete.
+      Cada linha traz o movimento que vai nascer (`m`), já a contar para o saldo; sem valor definido, m.amount é null. */
+  function upcoming(state, today, end) {
+    const out = [];
+    const add = (m, x) => out.push(Object.assign({ date: m.date, m: normMovement(Object.assign({}, m, { status: m.amount == null ? 'pendente' : 'ok' })) }, x));
+    for (const m of state.movements) if (m.date <= end && (m.status === 'pendente' || m.date > today)) add(m, { movementId: m.id });
+    const repeat = (item, isSub) => {
+      for (let d = item.nextDate; d && d <= end; d = nextOccurrence(d, ruleOf(item))) {
+        if (d <= today) continue;
+        add({ id: item.id + '_' + d, type: isSub ? 'despesa' : item.kind, date: d, amount: item.amount || null, accountId: item.accountId, toAccountId: item.toAccountId, categoryId: item.categoryId, subId: item.subId, place: item.name },
+          { period: item.period, [isSub ? 'subscriptionId' : 'recurringId']: item.id });
+      }
+    };
+    for (const s of state.subscriptions) if (s.status === 'ativa') repeat(s, true);
+    for (const r of state.recurring) if (r.active && r.day) repeat(r, false);
+    return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+  const deltaIn = (m, accId) => accountDeltas(m).reduce((n, [id, d]) => n + (id === accId ? d : 0), 0);
+  /** Saldo de uma conta no fim de cada dia, de `back` dias atrás a `ahead` dias à frente. O que está por confirmar só conta a partir de amanhã. */
+  function balanceLine(state, accId, today, back, ahead) {
+    const from = addDays(today, -back), end = addDays(today, ahead);
+    const acc = state.accounts.find(a => a.id === accId), since = accountSince(state, acc);
+    const next = upcoming(state, today, end).filter(x => deltaIn(x.m, accId) || (!x.m.amount && (x.m.accountId === accId || x.m.toAccountId === accId)));
+    const step = {};
+    const put = (date, v) => { step[date] = (step[date] || 0) + v; };
+    for (const m of state.movements) if (m.date > from && m.date <= today && m.date >= since) put(m.date, deltaIn(m, accId));
+    for (const x of next) put(x.date > today ? x.date : addDays(today, 1), deltaIn(x.m, accId));
+    const days = [];
+    let bal = balances(state, from)[accId];
+    for (let i = 0, d = from; i <= back + ahead; i++, d = addDays(d, 1)) { bal += step[d] || 0; days.push({ date: d, balance: bal }); }
+    let low = back;
+    for (let i = back + 1; i < days.length; i++) if (days[i].balance < days[low].balance) low = i;
+    return { days, today: back, low, next };
+  }
+
+  // ---------------------------------------------------------------- registo por escrito
+  const LINE_WORDS = [
+    ['c_alimentacao', /\b(supermercado|mercearia|mercado|padaria|talho|fruta)\b/], ['c_restauracao', /\b(almoco|jantar|cafe|restaurante|pizza|lanche|gelado)\b/],
+    ['c_transporte', /\b(gasolina|gasoleo|combustivel|comboio|metro|taxi|autocarro|passe|portagem|estacionamento)\b/], ['c_vida-social', /\b(cinema|concerto|teatro|museu|bar)\b/],
+    ['c_saude', /\b(farmacia|medico|consulta|dentista)\b/], ['c_desporto', /\b(ginasio|piscina)\b/], ['c_cuidados', /\b(barbeiro|cabeleireiro)\b/], ['c_compras', /\b(roupa|sapatos|livro|livraria)\b/],
+    ['c_presentes', /\b(prendas?|presentes?)\b/], ['c_ordenado', /\bordenado\b/],
+  ];
+  /** A conta de que a linha fala. Aceita o nome sem as palavras pequenas («conta ordem») e, se só servir a uma conta, uma palavra dele: a seguir a «conta» ou no fim da linha. */
+  function lineAccount(state, cut) {
+    const small = ['a', 'as', 'o', 'os', 'e', 'de', 'da', 'do', 'das', 'dos'], kind = ['conta', 'cartao', 'banco'];
+    const live = state.accounts.filter(a => !a.archived).map(a => {
+      const all = placeKey(a.name).split(' ').filter(Boolean), main = all.filter(w => !small.includes(w));
+      return { id: a.id, meal: a.meal, words: main.length ? main : all };
+    }).filter(a => a.words.length);
+    const lead = '\\b(?:(?:da|do|na|no|em|com) )?(?:[ao] )?', gap = `(?:[^a-z0-9]+(?:${small.join('|')}))*[^a-z0-9]+`;
+    const forms = live.map(a => [a.id, a.words.join(gap)]).sort((a, b) => b[1].length - a[1].length);
+    const meal = live.find(a => a.meal);
+    if (meal) forms.push([meal.id, '(?:cartao )?refeicao']);
+    const own = live.flatMap(a => a.words.filter(w => w.length > 2 && !kind.includes(w) && live.every(b => b === a || !b.words.includes(w))).map(w => [a.id, w]));
+    for (const [id, w] of own) forms.push([id, `(?:${kind.join('|')})${gap}${w}`]);
+    for (const [id, w] of own) forms.push([id, w + '(?= *(?:[+]? ?[\\d.,]+ ?(?:€|euros?)?)? *$)']);
+    const hit = forms.find(([, w]) => cut(new RegExp(lead + w + (w.endsWith('$)') ? '' : '\\b'))));
+    return hit ? hit[0] : null;
+  }
+  /** Lê «ontem 34 mercearia conta da casa». Só usa o que reconhece; o resto fica no nome. */
+  function readLine(state, text, today) {
+    let s = ' ' + str(text, 200).normalize('NFC').replace(/\s+/g, ' ') + ' ';
+    // sem acentos mas com o mesmo comprimento, para cortar o mesmo pedaço no texto original
+    const plain = () => [...s].map(ch => { const x = stripAccents(ch).toLowerCase(); return x.length === ch.length ? x : ch; }).join('');
+    const cut = re => { const m = re.exec(plain()); if (m) s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); return m; };
+    const word = n => placeKey(n).replace(/ /g, '[^a-z0-9]+');
+    const o = {};
+    if (cut(/\banteontem\b/)) o.date = addDays(today, -2);
+    else if (cut(/\bontem\b/)) o.date = addDays(today, -1);
+    else if (cut(/\bhoje\b/)) o.date = today;
+    else {
+      const m = cut(/\b(?:no )?dia ([12]\d|3[01]|0?[1-9])\b(?![.,]\d)/);
+      if (m) { const k = monthKey(today), d = occurrenceInMonth(k, +m[1]); o.date = d <= today ? d : occurrenceInMonth(addMonths(k, -1), +m[1]); }
+    }
+    for (const f of state.friends) if (word(f.name) && cut(new RegExp('\\b(?:a meias|dividid[oa]|dividir) com (?:[ao] )?' + word(f.name) + '\\b'))) { o.friendId = f.id; break; }
+    const inc = cut(/\b(?:recebi|recebido)\b/);
+    o.accountId = lineAccount(state, cut);
+    if (!o.accountId) delete o.accountId;
+    const a = cut(/(\+ ?)?(\d{1,3}(?:\.\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d.,]*\d) ?(?:€|euros?\b)?/);
+    if (a) o.amount = +a[2].replace(/\./g, '') * 100 + +(a[3] || '').padEnd(2, '0');
+    if (inc || (a && a[1])) o.type = 'receita';
+    o.place = s.replace(/\s+/g, ' ').trim().replace(/^(de|da|do|em|no|na) /i, '');
+    if (o.place) o.place = o.place[0].toUpperCase() + o.place.slice(1);
+    const key = placeKey(o.place), kind = o.type || 'despesa';
+    if (key) {
+      const known = suggestCategory(state, o.place, kind);
+      const w = LINE_WORDS.find(([id, re]) => re.test(key) && state.categories.some(c => c.id === id));
+      const named = state.categories.filter(c => c.kind === kind).find(c => (' ' + key + ' ').includes(' ' + placeKey(c.name) + ' '));
+      const c = known || (named && { categoryId: named.id }) || (w && { categoryId: w[0] });
+      if (c) { o.categoryId = c.categoryId; o.subId = c.subId || null; if (state.categories.find(x => x.id === c.categoryId).kind === 'receita') o.type = 'receita'; }
+    }
+    return o;
   }
 
   // ---------------------------------------------------------------- registo rápido
@@ -1218,7 +1329,7 @@
   function accountRefs(state, id) {
     return {
       movements: state.movements.filter(m => m.accountId === id || m.toAccountId === id).length,
-      recurring: state.recurring.filter(r => r.accountId === id).length,
+      recurring: state.recurring.filter(r => r.accountId === id || r.toAccountId === id).length,
       subscriptions: state.subscriptions.filter(s => s.accountId === id).length,
       positions: (state.positions || []).filter(p => p.accountId === id).length,
     };
@@ -1279,7 +1390,8 @@
   function exportBackup(state, now) {
     const data = normalizeState(state);
     return JSON.stringify({
-      app: BACKUP_APP, format: 1, exportedAt: new Date(now || Date.now()).toISOString(),
+      app: BACKUP_APP, format: Object.keys(DRAWERS).some(c => data[c].some(DRAWERS[c].holds)) ? 2 : 1,   // 2: uma versão antiga da app recusa a cópia em vez de a ler mal
+      exportedAt: new Date(now || Date.now()).toISOString(),
       counts: { movements: data.movements.length, accounts: data.accounts.length, categories: data.categories.length },
       data,
     }, null, 1);
@@ -1288,7 +1400,7 @@
     let o;
     try { o = JSON.parse(String(text || '').replace(/^﻿/, '')); } catch (e) { throw new Error('O ficheiro não é um JSON válido.'); }
     if (!o || typeof o !== 'object' || o.app !== BACKUP_APP || !o.data) throw new Error('Este ficheiro não é uma cópia de segurança do Caderno de Despesas.');
-    if (toInt(o.format, 0) > 1) throw new Error('Esta cópia foi criada por uma versão mais recente da app.');
+    if (toInt(o.format, 0) > 2) throw new Error('Esta cópia foi criada por uma versão mais recente da app.');
     const state = normalizeState(o.data);
     if (!state.accounts.length || !state.categories.length) throw new Error('A cópia não tem contas ou categorias — não a vou importar.');
     return { state, exportedAt: o.exportedAt || null };
@@ -1314,7 +1426,7 @@
     parseMoney, amountMatcher, formatMoney, moneyInput, formatCompact, formatPct,
     todayISO, isISODate, addDays, daysBetween, monthKey, monthStart, monthEnd, addMonths, daysInMonth,
     formatDate, formatDateShort, formatMonth, monthName, monthShort, weekday, formatDayHeader,
-    firstOccurrence, nextOccurrence, computeNextDate, generateDue, subscriptionTotals,
+    firstOccurrence, nextOccurrence, computeNextDate, generateDue, subscriptionTotals, PERIOD_LABEL, PER_YEAR, DRAWERS, mainAccount, upcoming, deltaIn, balanceLine, readLine,
     normSettings, normMovement, NORM, normalizeState, defaultState,
     applyChanges, inverseChanges,
     myShare, equalSplit, accountDeltas, balances, balanceSummary, periodTotals, monthTotals, comparisonRange, categoryBreakdown, monthlySeries,
