@@ -6,10 +6,12 @@ App de finanças pessoais em português: despesas, receitas, contas, orçamentos
 
 ## O que faz
 
-- **Mês num relance:** um calendário em que cada dia enche conforme o que gastaste.
+- **Saldo da conta principal:** abre nele, com uma linha dos últimos 14 dias e dos próximos 14, já com o que está marcado.
+- **Registo por escrito:** escreves «ontem 34 mercearia» e a app preenche valor, dia, conta e categoria.
 - **Contas e transferências:** saldos por conta, incluindo cartão refeição e dinheiro.
+- **Gastos:** por conta, categoria e sítio, por mês ou por ano, com um calendário em que cada dia enche conforme o que gastaste.
+- **Planear:** previsão do saldo, «E se eu gastar hoje…», orçamentos com aviso e fixas (subscrições, contas, receitas e transferências), semanais, de 2 em 2 semanas, mensais ou anuais.
 - **Despesas partilhadas:** divide com amigos e vê quem deve a quem.
-- **Subscrições, recorrentes e orçamentos:** com aviso quando te aproximas do limite.
 - **Investimentos:** posições, custo e ganhos.
 - **Extratos em PDF:** importa da Trade Republic, da Revolut e do ActivoBank, e tenta ler os de outros bancos que mostrem o saldo em cada linha. O PDF é lido no dispositivo e não é enviado.
 - **Colar movimentos:** para extratos que a app não lê, recibos ou listas, com instruções para uma IA preparar o texto. Nada é registado sem confirmação.
